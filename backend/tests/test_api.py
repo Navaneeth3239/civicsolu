@@ -1,0 +1,493 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+
+from app.core.config import Settings
+from app.core.security import JWTVerifier
+from app.main import create_app
+from app.schemas.common import (
+    AppRole,
+    ProviderApprovalStatus,
+    VerificationStatus,
+)
+from tests.in_memory_store import InMemoryDataStore
+
+TEST_JWT_SECRET = "test-civicsolu-secret-key-at-least-32-bytes"
+TEST_SUPABASE_URL = "https://civicsolu-test.supabase.co"
+
+
+def make_token(
+    user_id: UUID,
+    email: str,
+    *,
+    secret: str = TEST_JWT_SECRET,
+    issuer: str = f"{TEST_SUPABASE_URL}/auth/v1",
+    audience: str = "authenticated",
+    exp_delta_seconds: int = 3600,
+) -> str:
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(user_id),
+        "email": email,
+        "iss": issuer,
+        "aud": audience,
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=exp_delta_seconds)).timestamp()),
+    }
+    return jwt.encode(payload, secret, algorithm="HS256")
+
+
+@pytest.fixture
+def env():
+    store = InMemoryDataStore()
+
+    apt1_id = uuid4()
+    apt2_id = uuid4()
+    store.apartments[apt1_id] = {
+        "id": apt1_id,
+        "name": "CivicSolu Heights",
+        "code": "CS-01",
+        "address": "42 Civic Park",
+        "city": "Bengaluru",
+    }
+    store.apartments[apt2_id] = {
+        "id": apt2_id,
+        "name": "Other Towers",
+        "code": "OT-02",
+        "address": "99 West Rd",
+        "city": "Bengaluru",
+    }
+
+    blk1_id = uuid4()
+    blk2_id = uuid4()
+    store.blocks[blk1_id] = {"id": blk1_id, "apartment_id": apt1_id, "name": "Block A"}
+    store.blocks[blk2_id] = {"id": blk2_id, "apartment_id": apt2_id, "name": "Block Z"}
+
+    unit1_id = uuid4()
+    unit2_id = uuid4()
+    store.units[unit1_id] = {
+        "id": unit1_id,
+        "apartment_id": apt1_id,
+        "block_id": blk1_id,
+        "unit_number": "A-101",
+        "floor": "1st",
+    }
+    store.units[unit2_id] = {
+        "id": unit2_id,
+        "apartment_id": apt2_id,
+        "block_id": blk2_id,
+        "unit_number": "Z-901",
+        "floor": "9th",
+    }
+
+    plumbing_id = uuid4()
+    electrical_id = uuid4()
+    store.categories[plumbing_id] = {
+        "id": plumbing_id,
+        "slug": "plumbing",
+        "name": "Plumbing",
+        "description": "Pipes and leaks",
+        "icon_name": "Droplets",
+        "is_active": True,
+        "sort_order": 1,
+    }
+    store.categories[electrical_id] = {
+        "id": electrical_id,
+        "slug": "electrical",
+        "name": "Electrical",
+        "description": "Power and lighting",
+        "icon_name": "Zap",
+        "is_active": True,
+        "sort_order": 2,
+    }
+
+    now = datetime.now(UTC)
+
+    def add_user(
+        role: AppRole,
+        apt_id: UUID,
+        name: str,
+        email: str,
+        *,
+        unit_id: UUID | None = None,
+        res_status: VerificationStatus = VerificationStatus.VERIFIED,
+        prov_status: ProviderApprovalStatus = ProviderApprovalStatus.APPROVED,
+        cat_ids: list[UUID] | None = None,
+    ) -> UUID:
+        uid = uuid4()
+        store.profiles[uid] = {
+            "id": uid,
+            "email": email,
+            "full_name": name,
+            "phone": "+919800000000",
+            "role": role,
+            "apartment_id": apt_id,
+            "is_active": True,
+        }
+        if role == AppRole.RESIDENT and unit_id:
+            store.residents[uid] = {
+                "user_id": uid,
+                "apartment_id": apt_id,
+                "unit_id": unit_id,
+                "verification_status": res_status,
+                "created_at": now,
+            }
+        if role == AppRole.SERVICE_PROVIDER:
+            store.providers[uid] = {
+                "user_id": uid,
+                "apartment_id": apt_id,
+                "approval_status": prov_status,
+                "is_available": True,
+                "created_at": now,
+            }
+            for cid in cat_ids or []:
+                store.provider_categories.add((uid, cid))
+        return uid
+
+    resident_id = add_user(AppRole.RESIDENT, apt1_id, "Asha Resident", "asha@apt1.test", unit_id=unit1_id)
+    unverified_resident_id = add_user(
+        AppRole.RESIDENT,
+        apt1_id,
+        "Pending Resident",
+        "pending@apt1.test",
+        unit_id=unit1_id,
+        res_status=VerificationStatus.PENDING,
+    )
+    other_apt_resident_id = add_user(
+        AppRole.RESIDENT, apt2_id, "Other Resident", "other@apt2.test", unit_id=unit2_id
+    )
+    provider1_id = add_user(
+        AppRole.SERVICE_PROVIDER,
+        apt1_id,
+        "Ravi Plumber",
+        "ravi@apt1.test",
+        cat_ids=[plumbing_id],
+    )
+    provider2_id = add_user(
+        AppRole.SERVICE_PROVIDER,
+        apt1_id,
+        "Kiran Plumber",
+        "kiran@apt1.test",
+        cat_ids=[plumbing_id],
+    )
+    electrical_provider_id = add_user(
+        AppRole.SERVICE_PROVIDER,
+        apt1_id,
+        "Meena Electrician",
+        "meena@apt1.test",
+        cat_ids=[electrical_id],
+    )
+    pending_provider_id = add_user(
+        AppRole.SERVICE_PROVIDER,
+        apt1_id,
+        "Unapproved Tech",
+        "unapproved@apt1.test",
+        prov_status=ProviderApprovalStatus.PENDING,
+        cat_ids=[plumbing_id],
+    )
+    other_apt_provider_id = add_user(
+        AppRole.SERVICE_PROVIDER,
+        apt2_id,
+        "Other Apt Plumber",
+        "otherprov@apt2.test",
+        cat_ids=[plumbing_id],
+    )
+    admin_id = add_user(AppRole.ADMIN, apt1_id, "Priya Admin", "admin@apt1.test")
+
+    settings = Settings(
+        app_env="test",
+        supabase_url=TEST_SUPABASE_URL,
+        supabase_jwt_secret=TEST_JWT_SECRET,
+        rate_limit_requests_per_minute=0,
+    )
+    app = create_app(settings=settings, store=store, jwt_verifier=JWTVerifier(settings))
+    client = TestClient(app)
+
+    return {
+        "client": client,
+        "store": store,
+        "apt1_id": apt1_id,
+        "plumbing_id": plumbing_id,
+        "electrical_id": electrical_id,
+        "resident_id": resident_id,
+        "unverified_resident_id": unverified_resident_id,
+        "other_apt_resident_id": other_apt_resident_id,
+        "provider1_id": provider1_id,
+        "provider2_id": provider2_id,
+        "electrical_provider_id": electrical_provider_id,
+        "pending_provider_id": pending_provider_id,
+        "other_apt_provider_id": other_apt_provider_id,
+        "admin_id": admin_id,
+    }
+
+
+def auth_header(user_id: UUID, email: str = "u@test.local") -> dict[str, str]:
+    return {"Authorization": f"Bearer {make_token(user_id, email)}"}
+
+
+def test_jwt_authentication_rejects_invalid_and_expired_tokens(env):
+    client: TestClient = env["client"]
+
+    # Missing token
+    assert client.get("/api/v1/me").status_code == 401
+
+    # Expired token
+    expired = make_token(env["resident_id"], "asha@apt1.test", exp_delta_seconds=-60)
+    assert client.get("/api/v1/me", headers={"Authorization": f"Bearer {expired}"}).status_code == 401
+
+    # Wrong signature
+    bad_sig = make_token(env["resident_id"], "asha@apt1.test", secret="wrong-secret-key-wrong-secret-key")
+    assert client.get("/api/v1/me", headers={"Authorization": f"Bearer {bad_sig}"}).status_code == 401
+
+    # Wrong issuer
+    bad_iss = make_token(env["resident_id"], "asha@apt1.test", issuer="https://evil.example.com")
+    assert client.get("/api/v1/me", headers={"Authorization": f"Bearer {bad_iss}"}).status_code == 401
+
+    # Valid token
+    res = client.get("/api/v1/me", headers=auth_header(env["resident_id"]))
+    assert res.status_code == 200
+    assert res.json()["role"] == "resident"
+    assert res.json()["unit"]["unit_number"] == "A-101"
+
+
+def test_role_and_approval_enforcement(env):
+    client: TestClient = env["client"]
+    plumbing_id = str(env["plumbing_id"])
+
+    # Unverified resident cannot create complaint
+    r = client.post(
+        "/api/v1/complaints",
+        headers=auth_header(env["unverified_resident_id"]),
+        json={
+            "category_id": plumbing_id,
+            "title": "Kitchen sink leak",
+            "description": "Water is dripping under the kitchen sink.",
+            "location_label": "Unit A-101 Kitchen",
+        },
+    )
+    assert r.status_code == 403
+
+    # Provider cannot create resident complaint
+    r = client.post(
+        "/api/v1/complaints",
+        headers=auth_header(env["provider1_id"]),
+        json={
+            "category_id": plumbing_id,
+            "title": "Kitchen sink leak",
+            "description": "Water is dripping under the kitchen sink.",
+            "location_label": "Unit A-101 Kitchen",
+        },
+    )
+    assert r.status_code == 403
+
+    # Unapproved provider cannot view available requests
+    assert (
+        client.get("/api/v1/provider/available", headers=auth_header(env["pending_provider_id"])).status_code
+        == 403
+    )
+
+    # Resident cannot access admin dashboard
+    assert client.get("/api/v1/admin/dashboard", headers=auth_header(env["resident_id"])).status_code == 403
+
+
+def test_end_to_end_lifecycle_and_concurrent_acceptance(env):
+    client: TestClient = env["client"]
+    res_hdr = auth_header(env["resident_id"])
+    p1_hdr = auth_header(env["provider1_id"])
+    p2_hdr = auth_header(env["provider2_id"])
+    elec_hdr = auth_header(env["electrical_provider_id"])
+    other_prov_hdr = auth_header(env["other_apt_provider_id"])
+    admin_hdr = auth_header(env["admin_id"])
+
+    # 1. Resident submits complaint
+    create_res = client.post(
+        "/api/v1/complaints",
+        headers=res_hdr,
+        json={
+            "category_id": str(env["plumbing_id"]),
+            "title": "Bathroom pipe leaking",
+            "description": "Persistent water leak near bathroom main valve.",
+            "location_label": "Block A - Unit A-101",
+            "priority": "high",
+        },
+    )
+    assert create_res.status_code == 201
+    complaint = create_res.json()
+    cid = complaint["id"]
+    assert complaint["status"] == "pending"
+    assert complaint["assigned_provider_id"] is None
+
+    # 2. Eligible provider sees it without unnecessary resident PII; ineligible & other-apt do not
+    p1_avail = client.get("/api/v1/provider/available", headers=p1_hdr).json()
+    assert p1_avail["total"] == 1
+    assert p1_avail["items"][0]["resident_name"] is None
+    assert p1_avail["items"][0]["unit_number"] is None
+
+    elec_avail = client.get("/api/v1/provider/available", headers=elec_hdr).json()
+    assert elec_avail["total"] == 0
+
+    other_avail = client.get("/api/v1/provider/available", headers=other_prov_hdr).json()
+    assert other_avail["total"] == 0
+
+    # Admin sees it on dashboard & complaints table
+    admin_dash = client.get("/api/v1/admin/dashboard", headers=admin_hdr).json()
+    assert admin_dash["total_complaints"] == 1
+    assert admin_dash["pending_count"] == 1
+
+    # 3. Concurrent acceptance race: exactly one 200 and one 409
+    def attempt_accept(hdr: dict[str, str]) -> int:
+        return client.post(f"/api/v1/complaints/{cid}/accept", headers=hdr).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(attempt_accept, [p1_hdr, p2_hdr]))
+
+    assert sorted(statuses) == [200, 409]
+
+    # Identify winner and loser
+    winner_hdr = p1_hdr if statuses[0] == 200 else p2_hdr
+    loser_hdr = p2_hdr if statuses[0] == 200 else p1_hdr
+
+    # 4. Losing/unassigned provider cannot start or complete
+    assert client.post(f"/api/v1/complaints/{cid}/start", headers=loser_hdr).status_code == 403
+    assert (
+        client.post(
+            f"/api/v1/complaints/{cid}/complete",
+            headers=loser_hdr,
+            json={"completion_notes": "Tried unauthorized complete"},
+        ).status_code
+        == 403
+    )
+
+    # 5. Winner cannot skip In Progress directly to Completed
+    assert (
+        client.post(
+            f"/api/v1/complaints/{cid}/complete",
+            headers=winner_hdr,
+            json={"completion_notes": "Skipping start"},
+        ).status_code
+        == 409
+    )
+
+    # 6. Winner starts work -> In Progress
+    start_res = client.post(
+        f"/api/v1/complaints/{cid}/start",
+        headers=winner_hdr,
+        json={"remarks": "Inspecting valve assembly"},
+    )
+    assert start_res.status_code == 200
+    assert start_res.json()["status"] == "in_progress"
+
+    # 7. Winner completes work -> Completed
+    comp_res = client.post(
+        f"/api/v1/complaints/{cid}/complete",
+        headers=winner_hdr,
+        json={"completion_notes": "Replaced faulty brass valve and tested pressure."},
+    )
+    assert comp_res.status_code == 200
+    detail = comp_res.json()
+    assert detail["status"] == "completed"
+    assert [h["new_status"] for h in detail["history"]] == [
+        "pending",
+        "accepted",
+        "in_progress",
+        "completed",
+    ]
+
+    # 8. Resident sees updated status + 3 persisted notifications and can mark one read
+    res_detail = client.get(f"/api/v1/complaints/{cid}", headers=res_hdr).json()
+    assert res_detail["status"] == "completed"
+    assert res_detail["assigned_provider"]["id"] is not None
+
+    notifs = client.get("/api/v1/notifications", headers=res_hdr).json()
+    assert notifs["total"] == 3
+    first_nid = notifs["items"][0]["id"]
+    mark_res = client.patch(f"/api/v1/notifications/{first_nid}/read", headers=res_hdr)
+    assert mark_res.status_code == 200
+    assert mark_res.json()["is_read"] is True
+
+
+def test_cross_apartment_and_attachment_guards(env):
+    client: TestClient = env["client"]
+    res_hdr = auth_header(env["resident_id"])
+    other_res_hdr = auth_header(env["other_apt_resident_id"])
+
+    create_res = client.post(
+        "/api/v1/complaints",
+        headers=res_hdr,
+        json={
+            "category_id": str(env["plumbing_id"]),
+            "title": "Sink clog",
+            "description": "Kitchen drain is backing up slowly.",
+            "location_label": "Unit A-101",
+        },
+    )
+    cid = create_res.json()["id"]
+
+    # Cross-apartment resident cannot view complaint
+    assert client.get(f"/api/v1/complaints/{cid}", headers=other_res_hdr).status_code == 403
+
+    # Unsupported MIME rejected (415)
+    bad_mime = client.post(
+        f"/api/v1/complaints/{cid}/attachments",
+        headers=res_hdr,
+        files={"file": ("script.txt", b"hello", "text/plain")},
+        data={"attachment_type": "issue_photo"},
+    )
+    assert bad_mime.status_code == 415
+
+    # Valid PNG attachment succeeds and returns signed URL
+    ok_upload = client.post(
+        f"/api/v1/complaints/{cid}/attachments",
+        headers=res_hdr,
+        files={"file": ("leak.png", b"\x89PNG\r\n\x1a\nfake", "image/png")},
+        data={"attachment_type": "issue_photo"},
+    )
+    assert ok_upload.status_code == 201
+    assert ok_upload.json()["signed_url"].startswith("https://")
+
+
+def test_admin_management_flows(env):
+    client: TestClient = env["client"]
+    admin_hdr = auth_header(env["admin_id"])
+
+    # Verify pending resident
+    verify_res = client.patch(
+        f"/api/v1/admin/residents/{env['unverified_resident_id']}/verify",
+        headers=admin_hdr,
+        json={"verification_status": "verified"},
+    )
+    assert verify_res.status_code == 200
+    assert verify_res.json()["verification_status"] == "verified"
+
+    # Approve pending provider and assign category
+    approve_res = client.patch(
+        f"/api/v1/admin/providers/{env['pending_provider_id']}/approval",
+        headers=admin_hdr,
+        json={
+            "approval_status": "approved",
+            "category_ids": [str(env["electrical_id"])],
+        },
+    )
+    assert approve_res.status_code == 200
+    assert approve_res.json()["approval_status"] == "approved"
+    assert approve_res.json()["categories"][0]["name"] == "Electrical"
+
+    # Create announcement
+    ann_res = client.post(
+        "/api/v1/admin/announcements",
+        headers=admin_hdr,
+        json={
+            "title": "Water tank maintenance",
+            "content": "Scheduled tank cleaning on Sunday 9 AM to 12 PM.",
+            "is_pinned": True,
+        },
+    )
+    assert ann_res.status_code == 201
+    anns = client.get("/api/v1/announcements", headers=auth_header(env["resident_id"])).json()
+    assert anns["total"] == 1

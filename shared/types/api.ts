@@ -1,0 +1,207 @@
+export type AppRole = 'resident' | 'service_provider' | 'admin';
+export type VerificationStatus = 'pending' | 'verified' | 'rejected';
+export type ProviderApprovalStatus = 'pending' | 'approved' | 'suspended';
+export type ComplaintPriority = 'low' | 'medium' | 'high' | 'urgent';
+export type ComplaintStatus = 'pending' | 'accepted' | 'in_progress' | 'completed';
+export type AttachmentType = 'issue_photo' | 'completion_photo';
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+    details?: unknown;
+  };
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+}
+
+export interface ApartmentSummary {
+  id: string;
+  name: string;
+  code: string;
+  address: string;
+  city: string;
+}
+
+export interface UnitSummary {
+  id: string;
+  block_id: string;
+  block_name: string;
+  unit_number: string;
+  floor: string;
+}
+
+export interface CategorySummary {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  icon_name: string;
+  is_active: boolean;
+  sort_order: number;
+}
+
+export interface MeResponse {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  role: AppRole;
+  is_active: boolean;
+  apartment: ApartmentSummary;
+  unit?: UnitSummary | null;
+  verification_status?: VerificationStatus | null;
+  approval_status?: ProviderApprovalStatus | null;
+  is_available?: boolean | null;
+  eligible_categories: CategorySummary[];
+}
+
+export interface ProviderPublicSummary {
+  id: string;
+  full_name: string;
+  phone?: string | null;
+}
+
+export interface ResidentBrief {
+  id: string;
+  full_name: string;
+  unit_number?: string | null;
+  block_name?: string | null;
+}
+
+export interface StatusHistoryItem {
+  id: string;
+  old_status: ComplaintStatus | null;
+  new_status: ComplaintStatus;
+  actor_id: string;
+  actor_name: string;
+  actor_role: AppRole;
+  remarks?: string | null;
+  created_at: string;
+}
+
+export interface AttachmentItem {
+  id: string;
+  complaint_id: string;
+  uploaded_by: string;
+  attachment_type: AttachmentType;
+  mime_type: string;
+  byte_size: number;
+  signed_url?: string | null;
+  created_at: string;
+}
+
+export interface ComplaintSummary {
+  id: string;
+  complaint_code: string;
+  apartment_id: string;
+  category_id: string;
+  category_name: string;
+  category_slug: string;
+  title: string;
+  description: string;
+  location_label: string;
+  priority: ComplaintPriority;
+  status: ComplaintStatus;
+  assigned_provider_id?: string | null;
+  assigned_provider_name?: string | null;
+  resident_name?: string | null;
+  unit_number?: string | null;
+  created_at: string;
+  accepted_at?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  updated_at: string;
+}
+
+export interface ComplaintDetail extends ComplaintSummary {
+  completion_notes?: string | null;
+  assigned_provider?: ProviderPublicSummary | null;
+  resident?: ResidentBrief | null;
+  history: StatusHistoryItem[];
+  attachments: AttachmentItem[];
+}
+
+export interface NotificationItem {
+  id: string;
+  recipient_id: string;
+  complaint_id?: string | null;
+  event_type: string;
+  title: string;
+  message: string;
+  is_read: boolean;
+  read_at?: string | null;
+  created_at: string;
+}
+
+export interface AnnouncementItem {
+  id: string;
+  apartment_id: string;
+  author_id: string;
+  author_name: string;
+  title: string;
+  content: string;
+  is_pinned: boolean;
+  published_at: string;
+  expires_at?: string | null;
+}
+
+export interface AdminDashboardMetrics {
+  total_complaints: number;
+  pending_count: number;
+  accepted_count: number;
+  in_progress_count: number;
+  completed_count: number;
+  avg_resolution_hours?: number | null;
+  verified_residents_count: number;
+  approved_providers_count: number;
+  pending_approvals_count: number;
+  by_status: Array<{ status: ComplaintStatus; count: number }>;
+  by_category: Array<{ category_id: string; category_name: string; count: number }>;
+}
+
+export interface ResidentAdminItem {
+  user_id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  unit_id: string;
+  unit_number: string;
+  block_name: string;
+  verification_status: VerificationStatus;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface ProviderAdminItem {
+  user_id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  approval_status: ProviderApprovalStatus;
+  is_available: boolean;
+  is_active: boolean;
+  categories: Array<{ id: string; name: string }>;
+  created_at: string;
+}
+
+export interface BlockItem {
+  id: string;
+  apartment_id: string;
+  name: string;
+}
+
+export interface UnitAdminItem {
+  id: string;
+  apartment_id: string;
+  block_id: string;
+  block_name: string;
+  unit_number: string;
+  floor: string;
+}

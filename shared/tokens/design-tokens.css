@@ -1,0 +1,81 @@
+:root {
+  /* Brand & Surface Colors */
+  --cs-navy-900: #14243a;
+  --cs-navy-800: #1c314d;
+  --cs-navy-700: #243b55;
+  --cs-teal-600: #087f82;
+  --cs-teal-700: #066669;
+  --cs-teal-50: #e6f4f4;
+
+  --cs-bg-canvas: #f5f7fa;
+  --cs-surface: #ffffff;
+  --cs-surface-muted: #f8fafc;
+  --cs-border: #e2e8f0;
+  --cs-border-strong: #cbd5e1;
+
+  --cs-text-primary: #0f172a;
+  --cs-text-secondary: #475569;
+  --cs-text-muted: #64748b;
+
+  /* Semantic Status Colors */
+  --cs-status-pending-bg: #fef3c7;
+  --cs-status-pending-text: #92400e;
+  --cs-status-pending-border: #fde68a;
+
+  --cs-status-accepted-bg: #dbeafe;
+  --cs-status-accepted-text: #1d4ed8;
+  --cs-status-accepted-border: #bfdbfe;
+
+  --cs-status-progress-bg: #e0e7ff;
+  --cs-status-progress-text: #4338ca;
+  --cs-status-progress-border: #c7d2fe;
+
+  --cs-status-completed-bg: #d1fae5;
+  --cs-status-completed-text: #047857;
+  --cs-status-completed-border: #a7f3d0;
+
+  /* Radii & Shadows */
+  --cs-radius-sm: 10px;
+  --cs-radius-md: 12px;
+  --cs-radius-lg: 14px;
+
+  --cs-shadow-sm: 0 1px 2px rgba(20, 36, 58, 0.06);
+  --cs-shadow-md: 0 8px 24px rgba(20, 36, 58, 0.12);
+}
+
+html,
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: var(--cs-bg-canvas);
+  color: var(--cs-text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:focus-visible {
+  outline: 2px solid var(--cs-teal-600);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

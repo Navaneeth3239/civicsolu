@@ -1,0 +1,48 @@
+from __future__ import annotations
+
+from uuid import UUID
+
+from pydantic import BaseModel
+
+from app.schemas.common import AppRole, ProviderApprovalStatus, VerificationStatus
+
+
+class ApartmentSummary(BaseModel):
+    id: UUID
+    name: str
+    code: str
+    address: str
+    city: str
+
+
+class UnitSummary(BaseModel):
+    id: UUID
+    block_id: UUID
+    block_name: str
+    unit_number: str
+    floor: str
+
+
+class CategorySummary(BaseModel):
+    id: UUID
+    slug: str
+    name: str
+    description: str
+    icon_name: str
+    is_active: bool
+    sort_order: int
+
+
+class MeResponse(BaseModel):
+    id: UUID
+    email: str
+    full_name: str
+    phone: str
+    role: AppRole
+    is_active: bool
+    apartment: ApartmentSummary
+    unit: UnitSummary | None = None
+    verification_status: VerificationStatus | None = None
+    approval_status: ProviderApprovalStatus | None = None
+    is_available: bool | None = None
+    eligible_categories: list[CategorySummary] = []
