@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from io import BytesIO
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
+from fastapi.responses import StreamingResponse
 
 from app.core.store import AuthProfileContext, DataStore
 from app.dependencies.auth import get_store, require_admin
@@ -24,6 +26,7 @@ from app.schemas.admin import (
 from app.schemas.auth import CategorySummary
 from app.schemas.common import ComplaintStatus, PaginatedResponse
 from app.schemas.complaints import ComplaintSummary
+from app.services.excel_report import build_monthly_complaints_workbook
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -62,6 +65,23 @@ def list_admin_complaints(
         page=page,
         page_size=page_size,
         has_more=(page * page_size) < total,
+    )
+
+
+@router.get("/complaints/export")
+def export_monthly_complaints_excel(
+    month: str = Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> StreamingResponse:
+    year_num, month_num = (int(part) for part in month.split("-"))
+    apartment, complaints = store.get_monthly_complaint_export(ctx, year=year_num, month=month_num)
+    xlsx_bytes = build_monthly_complaints_workbook(apartment, month, complaints)
+    filename = f"CivicSolu_Complaints_{month}.xlsx"
+    return StreamingResponse(
+        BytesIO(xlsx_bytes),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { MapPin, Search, User, UserCheck, X } from 'lucide-react';
+import { Download, MapPin, Search, User, UserCheck, X } from 'lucide-react';
 import { PriorityBadge } from '@shared/components/PriorityBadge';
 import { StatusChip } from '@shared/components/StatusChip';
 import { StatusTimeline } from '@shared/components/StatusTimeline';
@@ -17,6 +17,24 @@ export const AdminComplaintsPage: React.FC = () => {
   const [search, setSearch] = useState(searchParams.get('search') ?? '');
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.get('highlight'));
+  const [reportMonth, setReportMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const handleDownloadReport = async () => {
+    setExportError(null);
+    setExporting(true);
+    try {
+      await adminApi.downloadMonthlyComplaintsExcel(reportMonth);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Unable to download Excel report.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     const q = searchParams.get('search');
@@ -103,7 +121,32 @@ export const AdminComplaintsPage: React.FC = () => {
             </option>
           ))}
         </select>
+
+        <div className="flex items-center gap-2 border-l border-slate-200 pl-3">
+          <label htmlFor="report-month" className="text-xs font-semibold text-slate-600 whitespace-nowrap">
+            Monthly Excel
+          </label>
+          <input
+            id="report-month"
+            type="month"
+            value={reportMonth}
+            onChange={(e) => setReportMonth(e.target.value)}
+            aria-label="Select report month"
+            className="min-h-[44px] px-3 py-2 rounded-[10px] border border-slate-300 bg-white text-sm tabular-nums"
+          />
+          <ActionButton
+            type="button"
+            loading={exporting}
+            disabled={!reportMonth}
+            onClick={handleDownloadReport}
+          >
+            <Download className="w-4 h-4" aria-hidden />
+            {exporting ? 'Exporting...' : 'Download Excel (.xlsx)'}
+          </ActionButton>
+        </div>
       </section>
+
+      {exportError && <ErrorState message={exportError} />}
 
       {complaintsQuery.isLoading ? (
         <SkeletonCard count={3} />

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.schemas.common import AppRole, ProviderApprovalStatus, VerificationStatus
 
@@ -46,3 +46,20 @@ class MeResponse(BaseModel):
     approval_status: ProviderApprovalStatus | None = None
     is_available: bool | None = None
     eligible_categories: list[CategorySummary] = []
+
+
+class ProviderSignupRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=100)
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=160)
+    phone: str = Field(default="", max_length=24)
+    password: str = Field(min_length=8, max_length=72)
+    apartment_id: UUID
+    category_ids: list[UUID] = Field(min_length=1)
+
+
+class ProviderSignupResponse(BaseModel):
+    user_id: UUID
+    email: str
+    full_name: str
+    approval_status: ProviderApprovalStatus
+    message: str

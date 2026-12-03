@@ -29,24 +29,15 @@ CivicSolu/
 │   │   └── pages/            # LandingPage, AdminLoginPage, Admin console pages
 │   └── .env.example
 ├── shared/                   # Shared design tokens, TypeScript contracts & UI components
-├── supabase/
-│   ├── migrations/
-│   │   ├── 001_schema.sql
-│   │   └── 002_functions_and_rls.sql
-│   └── seed.sql
 ├── Instruction.md
 └── Professional_UI_Prompt.md
 ```
 
 ## Setup Instructions
 
-### 1. Supabase Database & Auth
-1. Create a Supabase project (or start local Supabase).
-2. Run the SQL migrations in order via the Supabase SQL Editor or CLI:
-   - `supabase/migrations/001_schema.sql`
-   - `supabase/migrations/002_functions_and_rls.sql`
-   - `supabase/seed.sql` (adds sample apartment `CivicSolu Heights`, blocks, units, and 8 maintenance categories).
-3. Create test users in **Supabase Auth -> Users** (e.g., a resident, a service provider, and an admin), then insert their server-managed rows in `public.profiles`, `public.residents`, `public.service_providers`, and `public.provider_categories`.
+### 1. Supabase Cloud Database & Auth
+1. Open your **Supabase Cloud** project (`https://avqsxhleevmqagfxciyh.supabase.co`).
+2. Ensure the CivicSolu schema, RLS policies, atomic RPC functions, private Storage bucket (`complaint-attachments`), Realtime publication, and seed records are applied in **Supabase Dashboard -> SQL Editor**.
 
 ### 2. FastAPI Backend
 ```powershell

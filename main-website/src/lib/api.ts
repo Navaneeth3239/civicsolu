@@ -93,6 +93,38 @@ export const adminApi = {
 
   getComplaintDetail: (id: string) => request<ComplaintDetail>(`/complaints/${id}`),
 
+  downloadMonthlyComplaintsExcel: async (month: string): Promise<void> => {
+    const token = await getAccessToken();
+    const res = await fetch(
+      `${API_BASE}/admin/complaints/export?month=${encodeURIComponent(month)}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      },
+    );
+    if (!res.ok) {
+      let msg = res.statusText || 'Export failed';
+      try {
+        const parsed = (await res.json()) as ApiErrorEnvelope;
+        if (parsed?.error?.message) msg = parsed.error.message;
+      } catch {
+        // ignore
+      }
+      throw new ApiClientError(res.status, `http_${res.status}`, msg);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^"]+)"?/i);
+    const filename = match?.[1] || `CivicSolu_Complaints_${month}.xlsx`;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
+
   getResidents: (page = 1) =>
     request<PaginatedResponse<ResidentAdminItem>>(`/admin/residents?page=${page}`),
   verifyResident: (userId: string, verificationStatus: VerificationStatus) =>

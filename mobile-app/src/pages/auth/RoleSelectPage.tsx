@@ -86,6 +86,17 @@ export const RoleSelectPage: React.FC = () => {
             </div>
             <ArrowRight className="w-5 h-5 text-slate-400 shrink-0" aria-hidden />
           </button>
+
+          <div className="pt-1 text-center">
+            <button
+              type="button"
+              onClick={() => navigate('/signup/provider')}
+              className="inline-flex items-center gap-1 min-h-[44px] px-3 text-xs font-semibold text-[#087F82] hover:underline"
+            >
+              New Service Provider? Register for approval
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+            </button>
+          </div>
         </div>
       </div>
 

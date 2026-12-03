@@ -8,6 +8,7 @@ import { useRealtimeSync } from './hooks/useRealtimeSync';
 import { mobileApi } from './lib/api';
 import { RoleSelectPage } from './pages/auth/RoleSelectPage';
 import { PortalLoginPage } from './pages/auth/PortalLoginPage';
+import { ProviderSignupPage } from './pages/auth/ProviderSignupPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { ResidentHomePage } from './pages/resident/ResidentHomePage';
 import { ResidentReportPage } from './pages/resident/ResidentReportPage';
@@ -82,6 +83,10 @@ const AuthenticatedApp: React.FC = () => {
         element={
           user ? <Navigate to={defaultRoute} replace /> : <PortalLoginPage role="service_provider" />
         }
+      />
+      <Route
+        path="/signup/provider"
+        element={user ? <Navigate to={defaultRoute} replace /> : <ProviderSignupPage />}
       />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 

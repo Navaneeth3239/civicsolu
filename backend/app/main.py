@@ -15,7 +15,7 @@ from app.core.errors import register_exception_handlers  # noqa: E402
 from app.core.rate_limit import RateLimitMiddleware  # noqa: E402
 from app.core.security import JWTVerifier  # noqa: E402
 from app.core.store import DataStore, SupabaseDataStore  # noqa: E402
-from app.routers import admin, complaints, health, me, provider  # noqa: E402
+from app.routers import admin, auth_public, complaints, health, me, provider  # noqa: E402
 
 
 def create_app(
@@ -44,6 +44,7 @@ def create_app(
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["Content-Disposition"],
     )
     app.add_middleware(
         RateLimitMiddleware,
@@ -54,6 +55,7 @@ def create_app(
 
     api_prefix = "/api/v1"
     app.include_router(health.router, prefix=api_prefix)
+    app.include_router(auth_public.router, prefix=api_prefix)
     app.include_router(me.router, prefix=api_prefix)
     app.include_router(complaints.router, prefix=api_prefix)
     app.include_router(provider.router, prefix=api_prefix)

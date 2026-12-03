@@ -18,7 +18,14 @@ from app.schemas.admin import (
     StatusCount,
     UnitAdminItem,
 )
-from app.schemas.auth import ApartmentSummary, CategorySummary, MeResponse, UnitSummary
+from app.schemas.auth import (
+    ApartmentSummary,
+    CategorySummary,
+    MeResponse,
+    ProviderSignupRequest,
+    ProviderSignupResponse,
+    UnitSummary,
+)
 from app.schemas.common import (
     AppRole,
     AttachmentType,
@@ -852,3 +859,70 @@ class InMemoryDataStore:
         }
         self.announcements[aid] = row
         return AnnouncementItem(**row, author_name=ctx.full_name)
+
+    def list_public_apartments(self) -> list[ApartmentSummary]:
+        return [ApartmentSummary(**a) for a in self.apartments.values()]
+
+    def register_service_provider(self, payload: ProviderSignupRequest) -> ProviderSignupResponse:
+        if payload.apartment_id not in self.apartments:
+            raise ValidationAppError("Selected apartment complex is invalid or inactive")
+        for cid in payload.category_ids:
+            if cid not in self.categories or not self.categories[cid]["is_active"]:
+                raise ValidationAppError("One or more selected categories are invalid or inactive")
+        email = payload.email.strip().lower()
+        if any(p["email"].lower() == email for p in self.profiles.values()):
+            raise ConflictError("An account with this email address already exists")
+
+        uid = uuid4()
+        now = datetime.now(UTC)
+        self.profiles[uid] = {
+            "id": uid,
+            "email": email,
+            "full_name": payload.full_name.strip(),
+            "phone": payload.phone.strip(),
+            "role": AppRole.SERVICE_PROVIDER,
+            "apartment_id": payload.apartment_id,
+            "is_active": True,
+        }
+        self.providers[uid] = {
+            "user_id": uid,
+            "apartment_id": payload.apartment_id,
+            "approval_status": ProviderApprovalStatus.PENDING,
+            "is_available": True,
+            "created_at": now,
+        }
+        for cid in payload.category_ids:
+            self.provider_categories.add((uid, cid))
+
+        return ProviderSignupResponse(
+            user_id=uid,
+            email=email,
+            full_name=payload.full_name.strip(),
+            approval_status=ProviderApprovalStatus.PENDING,
+            message="Registration submitted. An administrator must approve your account before you can sign in.",
+        )
+
+    def get_monthly_complaint_export(
+        self, ctx: AuthProfileContext, year: int, month: int
+    ) -> tuple[ApartmentSummary, list[ComplaintDetailResponse]]:
+        apt = ApartmentSummary(**self.apartments[ctx.apartment_id])
+        rows = [
+            c
+            for c in self.complaints.values()
+            if c["apartment_id"] == ctx.apartment_id
+            and c["created_at"].year == year
+            and c["created_at"].month == month
+        ]
+        rows.sort(key=lambda c: c["created_at"])
+        details = [
+            ComplaintDetailResponse(
+                **self._to_summary(r, True).model_dump(),
+                completion_notes=r["completion_notes"],
+                assigned_provider=None,
+                resident=None,
+                history=[],
+                attachments=[],
+            )
+            for r in rows
+        ]
+        return apt, details

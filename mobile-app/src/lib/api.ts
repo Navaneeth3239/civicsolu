@@ -11,6 +11,8 @@ import type {
   MeResponse,
   NotificationItem,
   PaginatedResponse,
+  ProviderSignupPayload,
+  ProviderSignupResponse,
 } from '@shared/types/api';
 import { supabase } from './supabase';
 
@@ -69,7 +71,40 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await res.json()) as T;
 }
 
+async function publicRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  if (!(init.body instanceof FormData) && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  if (!res.ok) {
+    let errCode = `http_${res.status}`;
+    let errMsg = res.statusText || 'Request failed';
+    let details: unknown;
+    try {
+      const parsed = (await res.json()) as ApiErrorEnvelope;
+      if (parsed?.error) {
+        errCode = parsed.error.code;
+        errMsg = parsed.error.message;
+        details = parsed.error.details;
+      }
+    } catch {
+      // Ignore JSON parse errors
+    }
+    throw new ApiClientError(res.status, errCode, errMsg, details);
+  }
+  return (await res.json()) as T;
+}
+
 export const mobileApi = {
+  getPublicApartments: () => publicRequest<import('@shared/types/api').ApartmentSummary[]>('/public/apartments'),
+  getPublicCategories: () => publicRequest<CategorySummary[]>('/public/categories'),
+  signupProvider: (payload: ProviderSignupPayload) =>
+    publicRequest<ProviderSignupResponse>('/auth/provider-signup', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   getMe: () => request<MeResponse>('/me'),
   getCategories: () => request<CategorySummary[]>('/categories'),
 

@@ -205,3 +205,20 @@ export interface UnitAdminItem {
   unit_number: string;
   floor: string;
 }
+
+export interface ProviderSignupPayload {
+  full_name: string;
+  email: string;
+  phone: string;
+  password: string;
+  apartment_id: string;
+  category_ids: string[];
+}
+
+export interface ProviderSignupResponse {
+  user_id: string;
+  email: string;
+  full_name: string;
+  approval_status: ProviderApprovalStatus;
+  message: string;
+}

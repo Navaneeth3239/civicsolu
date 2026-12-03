@@ -491,3 +491,94 @@ def test_admin_management_flows(env):
     assert ann_res.status_code == 201
     anns = client.get("/api/v1/announcements", headers=auth_header(env["resident_id"])).json()
     assert anns["total"] == 1
+
+
+def test_provider_signup_requires_admin_approval(env):
+    client: TestClient = env["client"]
+
+    apts = client.get("/api/v1/public/apartments")
+    cats = client.get("/api/v1/public/categories")
+    assert apts.status_code == 200 and len(apts.json()) == 2
+    assert cats.status_code == 200 and len(cats.json()) == 2
+
+    signup_res = client.post(
+        "/api/v1/auth/provider-signup",
+        json={
+            "full_name": "Suresh HVAC",
+            "email": "suresh.tech@apt1.test",
+            "phone": "+919876543210",
+            "password": "Password123!",
+            "apartment_id": str(env["apt1_id"]),
+            "category_ids": [str(env["plumbing_id"])],
+        },
+    )
+    assert signup_res.status_code == 201
+    body = signup_res.json()
+    assert body["approval_status"] == "pending"
+    new_uid = UUID(body["user_id"])
+
+    # Duplicate email returns 409
+    dup_res = client.post(
+        "/api/v1/auth/provider-signup",
+        json={
+            "full_name": "Suresh Duplicate",
+            "email": "suresh.tech@apt1.test",
+            "phone": "",
+            "password": "Password123!",
+            "apartment_id": str(env["apt1_id"]),
+            "category_ids": [str(env["plumbing_id"])],
+        },
+    )
+    assert dup_res.status_code == 409
+
+    # Pending provider cannot access /provider/available until admin approves
+    assert client.get("/api/v1/provider/available", headers=auth_header(new_uid)).status_code == 403
+
+    # Admin approves provider -> now allowed
+    approve = client.patch(
+        f"/api/v1/admin/providers/{new_uid}/approval",
+        headers=auth_header(env["admin_id"]),
+        json={"approval_status": "approved"},
+    )
+    assert approve.status_code == 200
+    assert client.get("/api/v1/provider/available", headers=auth_header(new_uid)).status_code == 200
+
+
+def test_admin_monthly_excel_export(env):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    client: TestClient = env["client"]
+    res_hdr = auth_header(env["resident_id"])
+    admin_hdr = auth_header(env["admin_id"])
+
+    create_res = client.post(
+        "/api/v1/complaints",
+        headers=res_hdr,
+        json={
+            "category_id": str(env["plumbing_id"]),
+            "title": "Lobby tap dripping",
+            "description": "Tap in ground floor lobby needs washer replacement.",
+            "location_label": "Block A Lobby",
+            "priority": "medium",
+        },
+    )
+    assert create_res.status_code == 201
+    month_str = datetime.now(UTC).strftime("%Y-%m")
+
+    # Resident cannot export admin report
+    assert client.get(f"/api/v1/admin/complaints/export?month={month_str}", headers=res_hdr).status_code == 403
+
+    # Admin downloads valid .xlsx workbook
+    export_res = client.get(f"/api/v1/admin/complaints/export?month={month_str}", headers=admin_hdr)
+    assert export_res.status_code == 200
+    assert (
+        export_res.headers["content-type"] == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert f"CivicSolu_Complaints_{month_str}.xlsx" in export_res.headers["content-disposition"]
+
+    wb = load_workbook(BytesIO(export_res.content))
+    assert wb.sheetnames == ["Monthly Summary", "Complaints"]
+    assert wb["Monthly Summary"]["B6"].value == 1
+    assert wb["Complaints"]["B2"].value == "Lobby tap dripping"

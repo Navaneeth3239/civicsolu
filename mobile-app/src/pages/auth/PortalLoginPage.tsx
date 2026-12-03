@@ -135,6 +135,15 @@ export const PortalLoginPage: React.FC<{ role: MobilePortalRole }> = ({ role }) 
             {submitting ? 'Verifying account...' : 'Sign In'}
           </ActionButton>
         </form>
+
+        {!isResident && (
+          <div className="pt-3 border-t border-slate-100 text-center text-xs text-slate-600">
+            New technician?{' '}
+            <Link to="/signup/provider" className="font-semibold text-[#087F82] hover:underline">
+              Create Service Provider Account
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );

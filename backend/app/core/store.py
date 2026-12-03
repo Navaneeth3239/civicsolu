@@ -20,7 +20,14 @@ from app.schemas.admin import (
     StatusCount,
     UnitAdminItem,
 )
-from app.schemas.auth import ApartmentSummary, CategorySummary, MeResponse, UnitSummary
+from app.schemas.auth import (
+    ApartmentSummary,
+    CategorySummary,
+    MeResponse,
+    ProviderSignupRequest,
+    ProviderSignupResponse,
+    UnitSummary,
+)
 from app.schemas.common import (
     AppRole,
     AttachmentType,
@@ -191,6 +198,21 @@ class DataStore(Protocol):
         expires_at: datetime | None,
     ) -> AnnouncementItem: ...
 
+    def list_public_apartments(self) -> list[ApartmentSummary]: ...
+
+    def register_service_provider(self, payload: ProviderSignupRequest) -> ProviderSignupResponse: ...
+
+    def get_monthly_complaint_export(
+        self, ctx: AuthProfileContext, year: int, month: int
+    ) -> tuple[ApartmentSummary, list[ComplaintDetailResponse]]: ...
+
+
+def _single_or_none(query: Any) -> dict[str, Any] | None:
+    """Safely fetch zero or one row without triggering postgrest-py maybe_single NoneType errors."""
+    res = query.limit(1).execute()
+    rows = res.data if res and res.data else []
+    return rows[0] if rows else None
+
 
 class SupabaseDataStore:
     """Production DataStore backed by Supabase PostgreSQL + RPC + Storage."""
@@ -206,8 +228,7 @@ class SupabaseDataStore:
         return resp.data is not None
 
     def get_auth_context(self, user_id: UUID) -> AuthProfileContext | None:
-        res = self._client.table("profiles").select("*").eq("id", str(user_id)).maybe_single().execute()
-        profile = res.data
+        profile = _single_or_none(self._client.table("profiles").select("*").eq("id", str(user_id)))
         if not profile:
             return None
 
@@ -219,23 +240,17 @@ class SupabaseDataStore:
         eligible_ids: tuple[UUID, ...] = ()
 
         if role == AppRole.RESIDENT:
-            r_res = (
-                self._client.table("residents").select("*").eq("user_id", str(user_id)).maybe_single().execute()
-            )
-            if r_res.data:
-                verification_status = VerificationStatus(r_res.data["verification_status"])
-                unit_id = UUID(r_res.data["unit_id"])
+            r_data = _single_or_none(self._client.table("residents").select("*").eq("user_id", str(user_id)))
+            if r_data:
+                verification_status = VerificationStatus(r_data["verification_status"])
+                unit_id = UUID(r_data["unit_id"])
         elif role == AppRole.SERVICE_PROVIDER:
-            p_res = (
-                self._client.table("service_providers")
-                .select("*")
-                .eq("user_id", str(user_id))
-                .maybe_single()
-                .execute()
+            p_data = _single_or_none(
+                self._client.table("service_providers").select("*").eq("user_id", str(user_id))
             )
-            if p_res.data:
-                approval_status = ProviderApprovalStatus(p_res.data["approval_status"])
-                is_available = bool(p_res.data["is_available"])
+            if p_data:
+                approval_status = ProviderApprovalStatus(p_data["approval_status"])
+                is_available = bool(p_data["is_available"])
             cat_res = (
                 self._client.table("provider_categories")
                 .select("category_id")
@@ -396,13 +411,10 @@ class SupabaseDataStore:
 
         assigned_provider: ProviderPublicSummary | None = None
         if row.get("assigned_provider_id"):
-            p_data = (
+            p_data = _single_or_none(
                 self._client.table("profiles")
                 .select("id, full_name, phone")
                 .eq("id", row["assigned_provider_id"])
-                .maybe_single()
-                .execute()
-                .data
             )
             if p_data:
                 assigned_provider = ProviderPublicSummary(
@@ -413,24 +425,14 @@ class SupabaseDataStore:
 
         resident_brief: ResidentBrief | None = None
         if include_resident_pii:
-            r_data = (
-                self._client.table("profiles")
-                .select("id, full_name")
-                .eq("id", row["resident_id"])
-                .maybe_single()
-                .execute()
-                .data
+            r_data = _single_or_none(
+                self._client.table("profiles").select("id, full_name").eq("id", row["resident_id"])
             )
             unit_number = None
             block_name = None
             if row.get("unit_id"):
-                u_data = (
-                    self._client.table("units")
-                    .select("unit_number, blocks(name)")
-                    .eq("id", row["unit_id"])
-                    .maybe_single()
-                    .execute()
-                    .data
+                u_data = _single_or_none(
+                    self._client.table("units").select("unit_number, blocks(name)").eq("id", row["unit_id"])
                 )
                 if u_data:
                     unit_number = u_data["unit_number"]
@@ -647,9 +649,7 @@ class SupabaseDataStore:
         raise ForbiddenError("You are not authorized to view this complaint")
 
     def get_complaint_detail(self, ctx: AuthProfileContext, complaint_id: UUID) -> ComplaintDetailResponse:
-        row = (
-            self._client.table("complaints").select("*").eq("id", str(complaint_id)).maybe_single().execute().data
-        )
+        row = _single_or_none(self._client.table("complaints").select("*").eq("id", str(complaint_id)))
         if not row:
             raise NotFoundError("Complaint not found")
         self._assert_can_view(ctx, row)
@@ -712,9 +712,7 @@ class SupabaseDataStore:
         mime_type: str,
         content: bytes,
     ) -> AttachmentItem:
-        row = (
-            self._client.table("complaints").select("*").eq("id", str(complaint_id)).maybe_single().execute().data
-        )
+        row = _single_or_none(self._client.table("complaints").select("*").eq("id", str(complaint_id)))
         if not row:
             raise NotFoundError("Complaint not found")
         if UUID(row["apartment_id"]) != ctx.apartment_id:
@@ -783,13 +781,8 @@ class SupabaseDataStore:
         return [NotificationItem(**r) for r in rows], total
 
     def mark_notification_read(self, ctx: AuthProfileContext, notification_id: UUID) -> NotificationItem:
-        existing = (
-            self._client.table("notifications")
-            .select("*")
-            .eq("id", str(notification_id))
-            .maybe_single()
-            .execute()
-            .data
+        existing = _single_or_none(
+            self._client.table("notifications").select("*").eq("id", str(notification_id))
         )
         if not existing:
             raise NotFoundError("Notification not found")
@@ -977,14 +970,11 @@ class SupabaseDataStore:
     def verify_resident(
         self, ctx: AuthProfileContext, resident_user_id: UUID, status_val: VerificationStatus
     ) -> ResidentAdminItem:
-        existing = (
+        existing = _single_or_none(
             self._client.table("residents")
             .select("*")
             .eq("user_id", str(resident_user_id))
             .eq("apartment_id", str(ctx.apartment_id))
-            .maybe_single()
-            .execute()
-            .data
         )
         if not existing:
             raise NotFoundError("Resident not found in your apartment")
@@ -1064,14 +1054,11 @@ class SupabaseDataStore:
         approval_status: ProviderApprovalStatus,
         category_ids: list[UUID] | None,
     ) -> ProviderAdminItem:
-        existing = (
+        existing = _single_or_none(
             self._client.table("service_providers")
             .select("*")
             .eq("user_id", str(provider_user_id))
             .eq("apartment_id", str(ctx.apartment_id))
-            .maybe_single()
-            .execute()
-            .data
         )
         if not existing:
             raise NotFoundError("Service provider not found in your apartment")
@@ -1146,14 +1133,11 @@ class SupabaseDataStore:
     def create_admin_unit(
         self, ctx: AuthProfileContext, block_id: UUID, unit_number: str, floor: str
     ) -> UnitAdminItem:
-        blk = (
+        blk = _single_or_none(
             self._client.table("blocks")
             .select("id, name")
             .eq("id", str(block_id))
             .eq("apartment_id", str(ctx.apartment_id))
-            .maybe_single()
-            .execute()
-            .data
         )
         if not blk:
             raise NotFoundError("Block not found in your apartment")
@@ -1259,3 +1243,147 @@ class SupabaseDataStore:
             published_at=row["published_at"],
             expires_at=row.get("expires_at"),
         )
+
+    def list_public_apartments(self) -> list[ApartmentSummary]:
+        rows = (
+            self._client.table("apartments")
+            .select("id, name, code, address, city")
+            .eq("is_active", True)
+            .order("name")
+            .execute()
+            .data
+            or []
+        )
+        return [ApartmentSummary(**r) for r in rows]
+
+    def register_service_provider(self, payload: ProviderSignupRequest) -> ProviderSignupResponse:
+        apt = _single_or_none(
+            self._client.table("apartments").select("id, is_active").eq("id", str(payload.apartment_id))
+        )
+        if not apt or not apt["is_active"]:
+            raise ValidationAppError("Selected apartment complex is invalid or inactive")
+
+        unique_cat_ids = list({str(cid) for cid in payload.category_ids})
+        active_cats = (
+            self._client.table("categories")
+            .select("id")
+            .eq("is_active", True)
+            .in_("id", unique_cat_ids)
+            .execute()
+            .data
+            or []
+        )
+        if len(active_cats) != len(unique_cat_ids):
+            raise ValidationAppError("One or more selected categories are invalid or inactive")
+
+        normalized_email = payload.email.strip().lower()
+        existing_profile = _single_or_none(
+            self._client.table("profiles").select("id").eq("email", normalized_email)
+        )
+        if existing_profile:
+            raise ConflictError("An account with this email address already exists")
+
+        try:
+            created = self._client.auth.admin.create_user(
+                {
+                    "email": normalized_email,
+                    "password": payload.password,
+                    "email_confirm": True,
+                    "user_metadata": {"full_name": payload.full_name.strip()},
+                }
+            )
+            user_id = str(created.user.id)
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "already" in msg or "exists" in msg or "registered" in msg:
+                raise ConflictError("An account with this email address already exists") from exc
+            raise ValidationAppError(f"Unable to register auth user: {exc}") from exc
+
+        try:
+            self._client.table("profiles").insert(
+                {
+                    "id": user_id,
+                    "email": normalized_email,
+                    "full_name": payload.full_name.strip(),
+                    "phone": payload.phone.strip(),
+                    "role": AppRole.SERVICE_PROVIDER.value,
+                    "apartment_id": str(payload.apartment_id),
+                    "is_active": True,
+                }
+            ).execute()
+
+            self._client.table("service_providers").insert(
+                {
+                    "user_id": user_id,
+                    "apartment_id": str(payload.apartment_id),
+                    "approval_status": ProviderApprovalStatus.PENDING.value,
+                    "is_available": True,
+                }
+            ).execute()
+
+            self._client.table("provider_categories").insert(
+                [{"provider_id": user_id, "category_id": cid} for cid in unique_cat_ids]
+            ).execute()
+        except Exception as exc:
+            try:
+                self._client.auth.admin.delete_user(user_id)
+            except Exception:
+                pass
+            raise AppError(
+                code="registration_failed",
+                message="Could not provision service provider profile",
+                status_code=500,
+            ) from exc
+
+        return ProviderSignupResponse(
+            user_id=UUID(user_id),
+            email=normalized_email,
+            full_name=payload.full_name.strip(),
+            approval_status=ProviderApprovalStatus.PENDING,
+            message="Registration submitted. An administrator must approve your account before you can sign in.",
+        )
+
+    def get_monthly_complaint_export(
+        self, ctx: AuthProfileContext, year: int, month: int
+    ) -> tuple[ApartmentSummary, list[ComplaintDetailResponse]]:
+        apt_row = (
+            self._client.table("apartments")
+            .select("id, name, code, address, city")
+            .eq("id", str(ctx.apartment_id))
+            .single()
+            .execute()
+            .data
+        )
+        apartment = ApartmentSummary(**apt_row)
+
+        start_dt = datetime(year, month, 1, tzinfo=UTC)
+        end_dt = datetime(year + 1, 1, 1, tzinfo=UTC) if month == 12 else datetime(year, month + 1, 1, tzinfo=UTC)
+
+        rows = (
+            self._client.table("complaints")
+            .select("*")
+            .eq("apartment_id", str(ctx.apartment_id))
+            .gte("created_at", start_dt.isoformat())
+            .lt("created_at", end_dt.isoformat())
+            .order("created_at", desc=False)
+            .execute()
+            .data
+            or []
+        )
+
+        if not rows:
+            return apartment, []
+
+        summaries = self._hydrate_complaints(rows, include_resident_pii=True)
+        details = [
+            ComplaintDetailResponse(
+                **summary.model_dump(),
+                completion_notes=row.get("completion_notes"),
+                assigned_provider=None,
+                resident=None,
+                history=[],
+                attachments=[],
+            )
+            for summary, row in zip(summaries, rows, strict=True)
+        ]
+        return apartment, details
