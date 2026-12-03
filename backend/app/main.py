@@ -1,14 +1,21 @@
 from __future__ import annotations
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+import sys
+from pathlib import Path
 
-from app.core.config import Settings, get_settings
-from app.core.errors import register_exception_handlers
-from app.core.rate_limit import RateLimitMiddleware
-from app.core.security import JWTVerifier
-from app.core.store import DataStore, SupabaseDataStore
-from app.routers import admin, complaints, health, me, provider
+_BACKEND_DIR = str(Path(__file__).resolve().parent.parent)
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+
+from app.core.config import Settings, get_settings  # noqa: E402
+from app.core.errors import register_exception_handlers  # noqa: E402
+from app.core.rate_limit import RateLimitMiddleware  # noqa: E402
+from app.core.security import JWTVerifier  # noqa: E402
+from app.core.store import DataStore, SupabaseDataStore  # noqa: E402
+from app.routers import admin, complaints, health, me, provider  # noqa: E402
 
 
 def create_app(
@@ -57,3 +64,13 @@ def create_app(
 
 def get_default_app() -> FastAPI:
     return create_app()
+
+
+def _init_asgi_app() -> FastAPI | None:
+    cfg = get_settings()
+    if cfg.supabase_url and cfg.supabase_secret_key:
+        return create_app(settings=cfg)
+    return None
+
+
+app = _init_asgi_app()
