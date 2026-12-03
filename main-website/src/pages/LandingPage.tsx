@@ -35,9 +35,12 @@ const SERVICES = [
 
 export const LandingPage: React.FC = () => {
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-[#0F172A] flex flex-col">
+    <div
+      className="min-h-screen bg-[#F5F7FA] text-[#0F172A] flex flex-col bg-cover bg-center bg-fixed"
+      style={{ backgroundImage: "url('/images/hero-bg.jpg')" }}
+    >
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
+      <header className="sticky top-0 z-30 bg-white/95 border-b border-slate-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <Link to="/" aria-label="CivicSolu Home">
             <CivicSoluLogo size="md" />
@@ -67,19 +70,19 @@ export const LandingPage: React.FC = () => {
 
       <main className="flex-1">
         {/* Hero */}
-        <section className="bg-white border-b border-slate-200">
+        <section className="bg-[#14243A]/75 border-b border-white/15">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 lg:py-20 grid lg:grid-cols-12 gap-10 items-center">
             <div className="lg:col-span-7 space-y-6">
-              <div className="inline-flex items-center gap-2 rounded-[10px] bg-[#E6F4F4] border border-[#087F82]/20 px-3 py-1.5 text-xs font-semibold text-[#087F82]">
+              <div className="inline-flex items-center gap-2 rounded-[10px] bg-white/95 border border-white/30 px-3 py-1.5 text-xs font-semibold text-[#087F82]">
                 <ShieldCheck className="w-4 h-4" aria-hidden />
                 Unified Apartment Maintenance Operations
               </div>
 
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#14243A] tracking-tight leading-[1.12]">
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-white tracking-tight leading-[1.12]">
                 Fast, accountable maintenance from resident report to verified resolution.
               </h1>
 
-              <p className="text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
+              <p className="text-base sm:text-lg text-slate-100 leading-relaxed max-w-2xl">
                 CivicSolu connects verified apartment residents, approved maintenance technicians,
                 and property administrators on one synchronized platform—eliminating duplicate
                 dispatches and untracked repairs.
@@ -153,7 +156,8 @@ export const LandingPage: React.FC = () => {
         </section>
 
         {/* How It Works */}
-        <section id="how-it-works" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-10">
+        <section id="how-it-works" className="bg-[#F5F7FA]/92">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-10">
           <div className="max-w-2xl">
             <h2 className="text-2xl sm:text-3xl font-bold text-[#14243A] tracking-tight">
               How CivicSolu works
@@ -202,10 +206,11 @@ export const LandingPage: React.FC = () => {
               </div>
             ))}
           </div>
+          </div>
         </section>
 
         {/* Service Categories */}
-        <section id="services" className="bg-white border-y border-slate-200 py-16">
+        <section id="services" className="bg-white/95 border-y border-slate-200 py-16">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
             <div className="max-w-2xl">
               <h2 className="text-2xl sm:text-3xl font-bold text-[#14243A] tracking-tight">
@@ -235,7 +240,8 @@ export const LandingPage: React.FC = () => {
         </section>
 
         {/* Governance & Privacy */}
-        <section id="governance" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
+        <section id="governance" className="bg-[#F5F7FA]/92">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
           <div className="bg-[#14243A] text-white rounded-[14px] p-8 sm:p-10 grid lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-8 space-y-3">
               <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-200">
@@ -261,10 +267,11 @@ export const LandingPage: React.FC = () => {
               </Link>
             </div>
           </div>
+          </div>
         </section>
       </main>
 
-      <footer className="bg-white border-t border-slate-200 py-8">
+      <footer className="bg-white/95 border-t border-slate-200 py-8">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
           <CivicSoluLogo size="sm" />
           <p>CivicSolu &mdash; Apartment Maintenance &amp; Complaint Management Platform</p>
