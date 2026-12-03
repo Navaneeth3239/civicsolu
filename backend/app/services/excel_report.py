@@ -47,14 +47,18 @@ def build_monthly_complaints_workbook(
     status_counts = {s: 0 for s in ComplaintStatus}
     cat_counts: dict[str, int] = {}
     durations_hours: list[float] = []
+    ratings: list[int] = []
 
     for c in complaints:
         status_counts[c.status] += 1
         cat_counts[c.category_name] = cat_counts.get(c.category_name, 0) + 1
         if c.completed_at and c.created_at:
             durations_hours.append(max(0.0, (c.completed_at - c.created_at).total_seconds() / 3600.0))
+        if c.feedback:
+            ratings.append(c.feedback.rating)
 
     avg_hrs = round(sum(durations_hours) / len(durations_hours), 2) if durations_hours else None
+    avg_rating = round(sum(ratings) / len(ratings), 2) if ratings else None
 
     ws_summary["A5"] = "Key Metrics"
     ws_summary["A5"].font = section_font
@@ -65,6 +69,7 @@ def build_monthly_complaints_workbook(
         ("In Progress", status_counts[ComplaintStatus.IN_PROGRESS]),
         ("Completed", status_counts[ComplaintStatus.COMPLETED]),
         ("Avg Resolution Hours", avg_hrs if avg_hrs is not None else "N/A"),
+        ("Avg Resident Rating (1-5)", avg_rating if avg_rating is not None else "N/A"),
     ]
     for idx, (label, val) in enumerate(metrics, start=6):
         c1 = ws_summary.cell(row=idx, column=1, value=label)
@@ -75,7 +80,7 @@ def build_monthly_complaints_workbook(
         c1.border = thin_border
         c2.border = thin_border
 
-    cat_start = 14
+    cat_start = 15
     ws_summary.cell(row=cat_start, column=1, value="Category Breakdown").font = section_font
     h1 = ws_summary.cell(row=cat_start + 1, column=1, value="Category")
     h2 = ws_summary.cell(row=cat_start + 1, column=2, value="Complaints")
@@ -117,6 +122,8 @@ def build_monthly_complaints_workbook(
         "Completed At (UTC)",
         "Resolution Hours",
         "Completion Notes",
+        "Resident Rating (1-5)",
+        "Resident Feedback",
     ]
     for col_idx, heading in enumerate(headers, start=1):
         cell = ws_list.cell(row=1, column=col_idx, value=heading)
@@ -153,12 +160,14 @@ def build_monthly_complaints_workbook(
             fmt_dt(item.completed_at),
             res_hours,
             item.completion_notes or "",
+            item.feedback.rating if item.feedback else "",
+            item.feedback.comment if item.feedback else "",
         ]
         for col_idx, val in enumerate(values, start=1):
             cell = ws_list.cell(row=row_idx, column=col_idx, value=val)
             cell.font = body_font
             cell.border = thin_border
-            cell.alignment = Alignment(vertical="top", wrap_text=(col_idx in {2, 6, 15}))
+            cell.alignment = Alignment(vertical="top", wrap_text=(col_idx in {2, 6, 15, 17}))
 
     for col_idx in range(1, len(headers) + 1):
         col_letter = get_column_letter(col_idx)

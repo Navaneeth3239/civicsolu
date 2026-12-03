@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, CheckCircle2, Radio, Wrench } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Radio, Star, Wrench } from 'lucide-react';
 import { ActionButton, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
 import { ComplaintCard } from '../../components/ComplaintCard';
@@ -35,6 +35,15 @@ export const ProviderHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
             Approved Service Provider
           </p>
           <h1 className="text-xl font-bold mt-0.5">{user?.full_name}</h1>
+          <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs text-amber-200">
+            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" aria-hidden />
+            <span className="tabular-nums font-semibold">
+              {user?.average_rating ? `${user.average_rating.toFixed(1)} / 5` : 'No ratings yet'}
+            </span>
+            {user?.rating_count ? (
+              <span className="text-slate-300">({user.rating_count} reviews)</span>
+            ) : null}
+          </div>
           <div className="flex flex-wrap gap-1.5 mt-2">
             {user?.eligible_categories.map((cat) => (
               <span

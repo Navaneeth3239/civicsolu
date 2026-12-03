@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { RatingStars } from '@shared/components/RatingStars';
 import { EmptyState, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
 import { ComplaintCard } from '../../components/ComplaintCard';
@@ -13,6 +14,12 @@ export const ProviderTasksPage: React.FC<{ unreadCount: number }> = ({ unreadCou
   const tasksQuery = useQuery({
     queryKey: ['provider', 'tasks', 'all'],
     queryFn: () => mobileApi.getProviderTasks(),
+  });
+
+  const feedbackQuery = useQuery({
+    queryKey: ['provider', 'feedback'],
+    queryFn: () => mobileApi.getProviderFeedback(),
+    enabled: tab === 'completed',
   });
 
   const items = tasksQuery.data?.items ?? [];
@@ -72,6 +79,35 @@ export const ProviderTasksPage: React.FC<{ unreadCount: number }> = ({ unreadCou
             />
           ))}
         </div>
+      )}
+
+      {tab === 'completed' && (feedbackQuery.data?.items.length ?? 0) > 0 && (
+        <section className="space-y-2.5 pt-2">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Recent Resident Ratings &amp; Notes
+          </h2>
+          <div className="space-y-2.5">
+            {feedbackQuery.data?.items.map((fb) => (
+              <button
+                key={fb.id}
+                type="button"
+                onClick={() => navigate(`/provider/tasks/${fb.complaint_id}`)}
+                className="w-full text-left bg-white border border-slate-200 rounded-[12px] p-4 shadow-sm space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[#14243A]">{fb.resident_name}</span>
+                  <div className="flex items-center gap-1.5">
+                    <RatingStars value={fb.rating} />
+                    <span className="text-xs font-bold text-[#14243A] tabular-nums">
+                      {fb.rating}/5
+                    </span>
+                  </div>
+                </div>
+                {fb.comment && <p className="text-xs text-slate-600">{fb.comment}</p>}
+              </button>
+            ))}
+          </div>
+        </section>
       )}
     </MobileLayout>
   );

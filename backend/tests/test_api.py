@@ -582,3 +582,109 @@ def test_admin_monthly_excel_export(env):
     assert wb.sheetnames == ["Monthly Summary", "Complaints"]
     assert wb["Monthly Summary"]["B6"].value == 1
     assert wb["Complaints"]["B2"].value == "Lobby tap dripping"
+
+
+def test_feedback_and_rating_on_completed_work(env):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    client: TestClient = env["client"]
+    res_hdr = auth_header(env["resident_id"])
+    other_res_hdr = auth_header(env["other_apt_resident_id"])
+    prov_hdr = auth_header(env["provider1_id"])
+    admin_hdr = auth_header(env["admin_id"])
+
+    # 1. Create complaint
+    c = client.post(
+        "/api/v1/complaints",
+        headers=res_hdr,
+        json={
+            "category_id": str(env["plumbing_id"]),
+            "title": "Bathroom tap loose",
+            "description": "Tap handle needs tightening and washer check.",
+            "location_label": "Unit A-101",
+        },
+    ).json()
+    cid = c["id"]
+
+    # 2. Cannot rate before completion (409)
+    early = client.post(
+        f"/api/v1/complaints/{cid}/feedback",
+        headers=res_hdr,
+        json={"rating": 5, "comment": "Too early"},
+    )
+    assert early.status_code == 409
+
+    # 3. Provider accepts, starts, and completes work
+    assert client.post(f"/api/v1/complaints/{cid}/accept", headers=prov_hdr).status_code == 200
+    assert client.post(f"/api/v1/complaints/{cid}/start", headers=prov_hdr).status_code == 200
+    assert (
+        client.post(
+            f"/api/v1/complaints/{cid}/complete",
+            headers=prov_hdr,
+            json={"completion_notes": "Replaced washer and tested seal."},
+        ).status_code
+        == 200
+    )
+
+    # 4. Other resident / provider cannot submit feedback (403)
+    assert (
+        client.post(
+            f"/api/v1/complaints/{cid}/feedback",
+            headers=other_res_hdr,
+            json={"rating": 1, "comment": "Unauthorized"},
+        ).status_code
+        == 403
+    )
+    assert (
+        client.post(
+            f"/api/v1/complaints/{cid}/feedback",
+            headers=prov_hdr,
+            json={"rating": 5, "comment": "Self rate"},
+        ).status_code
+        == 403
+    )
+
+    # 5. Submitting resident submits 5-star rating & feedback
+    fb_res = client.post(
+        f"/api/v1/complaints/{cid}/feedback",
+        headers=res_hdr,
+        json={"rating": 5, "comment": "Quick repair and very neat work!"},
+    )
+    assert fb_res.status_code == 201
+    assert fb_res.json()["rating"] == 5
+
+    # 6. Duplicate feedback rejected (409)
+    assert (
+        client.post(
+            f"/api/v1/complaints/{cid}/feedback",
+            headers=res_hdr,
+            json={"rating": 4, "comment": "Second attempt"},
+        ).status_code
+        == 409
+    )
+
+    # 7. Detail, Provider /me & /provider/feedback, Admin providers, and Excel reflect rating
+    detail = client.get(f"/api/v1/complaints/{cid}", headers=res_hdr).json()
+    assert detail["feedback"]["rating"] == 5
+    assert detail["feedback"]["comment"] == "Quick repair and very neat work!"
+
+    prov_me = client.get("/api/v1/me", headers=prov_hdr).json()
+    assert prov_me["average_rating"] == 5.0
+    assert prov_me["rating_count"] == 1
+
+    prov_fb = client.get("/api/v1/provider/feedback", headers=prov_hdr).json()
+    assert prov_fb["total"] == 1
+    assert prov_fb["items"][0]["comment"] == "Quick repair and very neat work!"
+
+    admin_provs = client.get("/api/v1/admin/providers", headers=admin_hdr).json()["items"]
+    p1 = next(p for p in admin_provs if p["user_id"] == str(env["provider1_id"]))
+    assert p1["average_rating"] == 5.0
+    assert p1["rating_count"] == 1
+
+    month_str = datetime.now(UTC).strftime("%Y-%m")
+    exp = client.get(f"/api/v1/admin/complaints/export?month={month_str}", headers=admin_hdr)
+    wb = load_workbook(BytesIO(exp.content))
+    assert wb["Complaints"]["P2"].value == 5
+    assert wb["Complaints"]["Q2"].value == "Quick repair and very neat work!"

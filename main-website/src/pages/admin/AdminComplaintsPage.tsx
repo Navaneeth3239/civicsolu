@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Download, MapPin, Search, User, UserCheck, X } from 'lucide-react';
 import { PriorityBadge } from '@shared/components/PriorityBadge';
+import { RatingStars } from '@shared/components/RatingStars';
 import { StatusChip } from '@shared/components/StatusChip';
 import { StatusTimeline } from '@shared/components/StatusTimeline';
 import { ActionButton, EmptyState, ErrorState, SkeletonCard } from '@shared/components/StateViews';
@@ -344,9 +345,34 @@ export const AdminComplaintsPage: React.FC = () => {
                 {detailQuery.data.completion_notes && (
                   <div className="bg-emerald-50 border border-emerald-200 rounded-[12px] p-4 space-y-1">
                     <div className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                      Completion Notes
+                      Provider Completion Notes
                     </div>
                     <p className="text-sm text-emerald-950">{detailQuery.data.completion_notes}</p>
+                  </div>
+                )}
+
+                {detailQuery.data.status === 'completed' && (
+                  <div className="bg-slate-50 border border-slate-200 rounded-[12px] p-4 space-y-2">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                      Resident Rating &amp; Feedback
+                    </div>
+                    {detailQuery.data.feedback ? (
+                      <>
+                        <div className="flex items-center gap-2">
+                          <RatingStars value={detailQuery.data.feedback.rating} size="md" />
+                          <span className="text-sm font-bold text-[#14243A] tabular-nums">
+                            {detailQuery.data.feedback.rating} / 5
+                          </span>
+                        </div>
+                        {detailQuery.data.feedback.comment && (
+                          <p className="text-sm text-slate-700">
+                            {detailQuery.data.feedback.comment}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-xs text-slate-500">No resident feedback submitted yet.</p>
+                    )}
                   </div>
                 )}
 

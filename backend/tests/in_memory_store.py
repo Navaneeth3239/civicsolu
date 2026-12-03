@@ -37,6 +37,7 @@ from app.schemas.common import (
 from app.schemas.complaints import (
     AttachmentItem,
     ComplaintDetailResponse,
+    ComplaintFeedbackItem,
     ComplaintSummary,
     ProviderPublicSummary,
     ResidentBrief,
@@ -63,6 +64,7 @@ class InMemoryDataStore:
         self.attachments: list[dict[str, Any]] = []
         self.notifications: dict[UUID, dict[str, Any]] = {}
         self.announcements: dict[UUID, dict[str, Any]] = {}
+        self.feedback: dict[UUID, dict[str, Any]] = {}
 
     def health_check(self) -> bool:
         return True
@@ -123,6 +125,7 @@ class InMemoryDataStore:
             for cid in ctx.eligible_category_ids
             if cid in self.categories and self.categories[cid]["is_active"]
         ]
+        prov_ratings = [f["rating"] for f in self.feedback.values() if f["provider_id"] == ctx.user_id]
         return MeResponse(
             id=ctx.user_id,
             email=ctx.email,
@@ -136,6 +139,8 @@ class InMemoryDataStore:
             approval_status=ctx.approval_status,
             is_available=ctx.is_available,
             eligible_categories=eligible,
+            average_rating=round(sum(prov_ratings) / len(prov_ratings), 2) if prov_ratings else None,
+            rating_count=len(prov_ratings),
         )
 
     def list_categories(self, include_inactive: bool = False) -> list[CategorySummary]:
@@ -220,6 +225,8 @@ class InMemoryDataStore:
             for a in self.attachments
             if a["complaint_id"] == row["id"]
         ]
+        fb_row = self.feedback.get(row["id"])
+        fb_item = self._to_feedback_item(fb_row) if fb_row else None
         return ComplaintDetailResponse(
             **summary.model_dump(),
             completion_notes=row["completion_notes"],
@@ -227,6 +234,20 @@ class InMemoryDataStore:
             resident=res_brief,
             history=hist,
             attachments=atts,
+            feedback=fb_item,
+        )
+
+    def _to_feedback_item(self, fb: dict[str, Any]) -> ComplaintFeedbackItem:
+        return ComplaintFeedbackItem(
+            id=fb["id"],
+            complaint_id=fb["complaint_id"],
+            resident_id=fb["resident_id"],
+            resident_name=self.profiles[fb["resident_id"]]["full_name"],
+            provider_id=fb["provider_id"],
+            provider_name=self.profiles[fb["provider_id"]]["full_name"],
+            rating=fb["rating"],
+            comment=fb["comment"],
+            created_at=fb["created_at"],
         )
 
     def create_complaint(
@@ -717,6 +738,7 @@ class InMemoryDataStore:
                 for pid, cid in self.provider_categories
                 if pid == sp["user_id"] and cid in self.categories
             ]
+            prov_ratings = [f["rating"] for f in self.feedback.values() if f["provider_id"] == sp["user_id"]]
             items.append(
                 ProviderAdminItem(
                     user_id=sp["user_id"],
@@ -727,6 +749,8 @@ class InMemoryDataStore:
                     is_available=sp["is_available"],
                     is_active=prof["is_active"],
                     categories=cats,
+                    average_rating=round(sum(prov_ratings) / len(prov_ratings), 2) if prov_ratings else None,
+                    rating_count=len(prov_ratings),
                     created_at=sp["created_at"],
                 )
             )
@@ -922,7 +946,57 @@ class InMemoryDataStore:
                 resident=None,
                 history=[],
                 attachments=[],
+                feedback=self._to_feedback_item(self.feedback[r["id"]]) if r["id"] in self.feedback else None,
             )
             for r in rows
         ]
         return apt, details
+
+    def submit_feedback(
+        self, ctx: AuthProfileContext, complaint_id: UUID, rating: int, comment: str
+    ) -> ComplaintFeedbackItem:
+        row = self.complaints.get(complaint_id)
+        if not row:
+            raise NotFoundError("Complaint not found")
+        if row["apartment_id"] != ctx.apartment_id or row["resident_id"] != ctx.user_id:
+            raise ForbiddenError("Only the submitting resident can rate this complaint")
+        if row["status"] != ComplaintStatus.COMPLETED or not row["assigned_provider_id"]:
+            raise ConflictError("Feedback can only be submitted after the complaint is completed")
+        if complaint_id in self.feedback:
+            raise ConflictError("Feedback has already been submitted for this complaint")
+
+        now = datetime.now(UTC)
+        fb = {
+            "id": uuid4(),
+            "complaint_id": complaint_id,
+            "apartment_id": ctx.apartment_id,
+            "resident_id": ctx.user_id,
+            "provider_id": row["assigned_provider_id"],
+            "rating": rating,
+            "comment": comment.strip(),
+            "created_at": now,
+        }
+        self.feedback[complaint_id] = fb
+        nid = uuid4()
+        self.notifications[nid] = {
+            "id": nid,
+            "recipient_id": row["assigned_provider_id"],
+            "apartment_id": ctx.apartment_id,
+            "complaint_id": complaint_id,
+            "event_type": "feedback_received",
+            "title": "New Resident Rating",
+            "message": f"{ctx.full_name} rated your work on {row['complaint_code']} ({rating}/5).",
+            "is_read": False,
+            "read_at": None,
+            "created_at": now,
+        }
+        return self._to_feedback_item(fb)
+
+    def list_provider_feedback(
+        self, ctx: AuthProfileContext, page: int, page_size: int
+    ) -> tuple[list[ComplaintFeedbackItem], int]:
+        rows = [f for f in self.feedback.values() if f["provider_id"] == ctx.user_id]
+        rows.sort(key=lambda f: f["created_at"], reverse=True)
+        total = len(rows)
+        start = (page - 1) * page_size
+        return [self._to_feedback_item(r) for r in rows[start : start + page_size]], total

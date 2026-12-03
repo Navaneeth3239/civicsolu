@@ -59,6 +59,8 @@ class ProviderAdminItem(BaseModel):
     is_available: bool
     is_active: bool
     categories: list[dict[str, str]]
+    average_rating: float | None = None
+    rating_count: int = 0
     created_at: datetime
 
 

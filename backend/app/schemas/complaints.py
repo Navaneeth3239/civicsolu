@@ -24,6 +24,23 @@ class ComplaintCompleteRequest(BaseModel):
     completion_notes: str = Field(min_length=3, max_length=1000)
 
 
+class ComplaintFeedbackCreateRequest(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=1000)
+
+
+class ComplaintFeedbackItem(BaseModel):
+    id: UUID
+    complaint_id: UUID
+    resident_id: UUID
+    resident_name: str
+    provider_id: UUID
+    provider_name: str
+    rating: int
+    comment: str
+    created_at: datetime
+
+
 class ProviderPublicSummary(BaseModel):
     id: UUID
     full_name: str
@@ -88,3 +105,4 @@ class ComplaintDetailResponse(ComplaintSummary):
     resident: ResidentBrief | None = None
     history: list[StatusHistoryItem] = []
     attachments: list[AttachmentItem] = []
+    feedback: ComplaintFeedbackItem | None = None

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Building2, LogOut, Mail, Phone, ShieldCheck } from 'lucide-react';
+import { Building2, LogOut, Mail, Phone, ShieldCheck, Star } from 'lucide-react';
 import { ActionButton } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
 import { useAuth } from '../../contexts/AuthContext';
@@ -52,19 +52,31 @@ export const ProfilePage: React.FC<{ unreadCount: number }> = ({ unreadCount }) 
         </dl>
 
         {user.role === 'service_provider' && (
-          <div className="pt-2 border-t border-slate-100 space-y-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Authorized Categories
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {user.eligible_categories.map((cat) => (
-                <span
-                  key={cat.id}
-                  className="text-xs font-medium bg-slate-100 border border-slate-200 rounded-[8px] px-2.5 py-1 text-[#14243A]"
-                >
-                  {cat.name}
-                </span>
-              ))}
+          <div className="pt-2 border-t border-slate-100 space-y-3">
+            <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-[10px] px-3 py-2.5">
+              <span className="text-xs font-semibold text-slate-600">Service Rating</span>
+              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#14243A] tabular-nums">
+                <Star className="w-4 h-4 fill-amber-400 text-amber-500" aria-hidden />
+                {user.average_rating ? `${user.average_rating.toFixed(1)} / 5` : 'No ratings yet'}
+                {user.rating_count ? (
+                  <span className="text-xs font-normal text-slate-500">({user.rating_count})</span>
+                ) : null}
+              </span>
+            </div>
+            <div className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Authorized Categories
+              </h3>
+              <div className="flex flex-wrap gap-1.5">
+                {user.eligible_categories.map((cat) => (
+                  <span
+                    key={cat.id}
+                    className="text-xs font-medium bg-slate-100 border border-slate-200 rounded-[8px] px-2.5 py-1 text-[#14243A]"
+                  >
+                    {cat.name}
+                  </span>
+                ))}
+              </div>
             </div>
           </div>
         )}

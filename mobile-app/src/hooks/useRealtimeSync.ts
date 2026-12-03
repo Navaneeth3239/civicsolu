@@ -35,6 +35,8 @@ export function useRealtimeSync(user: MeResponse | null): void {
         },
         () => {
           void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+          void queryClient.invalidateQueries({ queryKey: ['provider', 'feedback'] });
+          void queryClient.invalidateQueries({ queryKey: ['complaint'] });
         },
       )
       .on(

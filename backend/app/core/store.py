@@ -39,6 +39,7 @@ from app.schemas.common import (
 from app.schemas.complaints import (
     AttachmentItem,
     ComplaintDetailResponse,
+    ComplaintFeedbackItem,
     ComplaintSummary,
     ProviderPublicSummary,
     ResidentBrief,
@@ -206,6 +207,14 @@ class DataStore(Protocol):
         self, ctx: AuthProfileContext, year: int, month: int
     ) -> tuple[ApartmentSummary, list[ComplaintDetailResponse]]: ...
 
+    def submit_feedback(
+        self, ctx: AuthProfileContext, complaint_id: UUID, rating: int, comment: str
+    ) -> ComplaintFeedbackItem: ...
+
+    def list_provider_feedback(
+        self, ctx: AuthProfileContext, page: int, page_size: int
+    ) -> tuple[list[ComplaintFeedbackItem], int]: ...
+
 
 def _single_or_none(query: Any) -> dict[str, Any] | None:
     """Safely fetch zero or one row without triggering postgrest-py maybe_single NoneType errors."""
@@ -305,6 +314,12 @@ class SupabaseDataStore:
             allowed = set(ctx.eligible_category_ids)
             eligible_cats = [c for c in cats if c.id in allowed]
 
+        avg_rating: float | None = None
+        rating_count = 0
+        if ctx.role == AppRole.SERVICE_PROVIDER:
+            stats = self._get_provider_rating_stats([str(ctx.user_id)])
+            avg_rating, rating_count = stats.get(str(ctx.user_id), (None, 0))
+
         return MeResponse(
             id=ctx.user_id,
             email=ctx.email,
@@ -318,6 +333,8 @@ class SupabaseDataStore:
             approval_status=ctx.approval_status,
             is_available=ctx.is_available,
             eligible_categories=eligible_cats,
+            average_rating=avg_rating,
+            rating_count=rating_count,
         )
 
     def list_categories(self, include_inactive: bool = False) -> list[CategorySummary]:
@@ -412,9 +429,7 @@ class SupabaseDataStore:
         assigned_provider: ProviderPublicSummary | None = None
         if row.get("assigned_provider_id"):
             p_data = _single_or_none(
-                self._client.table("profiles")
-                .select("id, full_name, phone")
-                .eq("id", row["assigned_provider_id"])
+                self._client.table("profiles").select("id, full_name, phone").eq("id", row["assigned_provider_id"])
             )
             if p_data:
                 assigned_provider = ProviderPublicSummary(
@@ -508,6 +523,8 @@ class SupabaseDataStore:
                 )
             )
 
+        feedback_map = self._get_feedback_for_complaints([row["id"]])
+
         return ComplaintDetailResponse(
             **summary.model_dump(),
             completion_notes=row.get("completion_notes"),
@@ -515,6 +532,7 @@ class SupabaseDataStore:
             resident=resident_brief,
             history=history,
             attachments=attachments,
+            feedback=feedback_map.get(row["id"]),
         )
 
     def create_complaint(
@@ -781,9 +799,7 @@ class SupabaseDataStore:
         return [NotificationItem(**r) for r in rows], total
 
     def mark_notification_read(self, ctx: AuthProfileContext, notification_id: UUID) -> NotificationItem:
-        existing = _single_or_none(
-            self._client.table("notifications").select("*").eq("id", str(notification_id))
-        )
+        existing = _single_or_none(self._client.table("notifications").select("*").eq("id", str(notification_id)))
         if not existing:
             raise NotFoundError("Notification not found")
         if UUID(existing["recipient_id"]) != ctx.user_id:
@@ -1031,6 +1047,8 @@ class SupabaseDataStore:
                     }
                 )
 
+        rating_stats = self._get_provider_rating_stats(prov_ids)
+
         items = [
             ProviderAdminItem(
                 user_id=UUID(r["user_id"]),
@@ -1041,6 +1059,8 @@ class SupabaseDataStore:
                 is_available=bool(r["is_available"]),
                 is_active=bool((r.get("profiles") or {}).get("is_active", True)),
                 categories=cat_links.get(r["user_id"], []),
+                average_rating=rating_stats.get(r["user_id"], (None, 0))[0],
+                rating_count=rating_stats.get(r["user_id"], (None, 0))[1],
                 created_at=r["created_at"],
             )
             for r in rows
@@ -1375,6 +1395,7 @@ class SupabaseDataStore:
             return apartment, []
 
         summaries = self._hydrate_complaints(rows, include_resident_pii=True)
+        feedback_map = self._get_feedback_for_complaints([r["id"] for r in rows])
         details = [
             ComplaintDetailResponse(
                 **summary.model_dump(),
@@ -1383,7 +1404,130 @@ class SupabaseDataStore:
                 resident=None,
                 history=[],
                 attachments=[],
+                feedback=feedback_map.get(row["id"]),
             )
             for summary, row in zip(summaries, rows, strict=True)
         ]
         return apartment, details
+
+    def _hydrate_feedback_rows(self, rows: list[dict[str, Any]]) -> list[ComplaintFeedbackItem]:
+        if not rows:
+            return []
+        prof_ids = list({r["resident_id"] for r in rows} | {r["provider_id"] for r in rows})
+        profs = self._client.table("profiles").select("id, full_name").in_("id", prof_ids).execute().data or []
+        name_map = {p["id"]: p["full_name"] for p in profs}
+        return [
+            ComplaintFeedbackItem(
+                id=UUID(r["id"]),
+                complaint_id=UUID(r["complaint_id"]),
+                resident_id=UUID(r["resident_id"]),
+                resident_name=name_map.get(r["resident_id"], "Resident"),
+                provider_id=UUID(r["provider_id"]),
+                provider_name=name_map.get(r["provider_id"], "Service Provider"),
+                rating=int(r["rating"]),
+                comment=r.get("comment") or "",
+                created_at=r["created_at"],
+            )
+            for r in rows
+        ]
+
+    def _get_feedback_for_complaints(self, complaint_ids: list[str]) -> dict[str, ComplaintFeedbackItem]:
+        if not complaint_ids:
+            return {}
+        try:
+            rows = (
+                self._client.table("complaint_feedback")
+                .select("*")
+                .in_("complaint_id", complaint_ids)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            return {}
+        items = self._hydrate_feedback_rows(rows)
+        return {str(item.complaint_id): item for item in items}
+
+    def _get_provider_rating_stats(self, provider_ids: list[str]) -> dict[str, tuple[float | None, int]]:
+        if not provider_ids:
+            return {}
+        try:
+            rows = (
+                self._client.table("complaint_feedback")
+                .select("provider_id, rating")
+                .in_("provider_id", provider_ids)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            return {}
+        grouped: dict[str, list[int]] = {}
+        for r in rows:
+            grouped.setdefault(r["provider_id"], []).append(int(r["rating"]))
+        return {pid: (round(sum(vals) / len(vals), 2), len(vals)) for pid, vals in grouped.items() if vals}
+
+    def submit_feedback(
+        self, ctx: AuthProfileContext, complaint_id: UUID, rating: int, comment: str
+    ) -> ComplaintFeedbackItem:
+        row = _single_or_none(self._client.table("complaints").select("*").eq("id", str(complaint_id)))
+        if not row:
+            raise NotFoundError("Complaint not found")
+        if UUID(row["apartment_id"]) != ctx.apartment_id or UUID(row["resident_id"]) != ctx.user_id:
+            raise ForbiddenError("Only the submitting resident can rate this complaint")
+        if row["status"] != ComplaintStatus.COMPLETED.value or not row.get("assigned_provider_id"):
+            raise ConflictError("Feedback can only be submitted after the complaint is completed")
+
+        existing = _single_or_none(
+            self._client.table("complaint_feedback").select("id").eq("complaint_id", str(complaint_id))
+        )
+        if existing:
+            raise ConflictError("Feedback has already been submitted for this complaint")
+
+        inserted = (
+            self._client.table("complaint_feedback")
+            .insert(
+                {
+                    "complaint_id": str(complaint_id),
+                    "apartment_id": str(ctx.apartment_id),
+                    "resident_id": str(ctx.user_id),
+                    "provider_id": row["assigned_provider_id"],
+                    "rating": rating,
+                    "comment": comment.strip(),
+                }
+            )
+            .execute()
+            .data[0]
+        )
+
+        self._client.table("notifications").insert(
+            {
+                "recipient_id": row["assigned_provider_id"],
+                "apartment_id": str(ctx.apartment_id),
+                "complaint_id": str(complaint_id),
+                "event_type": "feedback_received",
+                "title": "New Resident Rating",
+                "message": f"{ctx.full_name} rated your work on {row['complaint_code']} ({rating}/5).",
+            }
+        ).execute()
+
+        return self._hydrate_feedback_rows([inserted])[0]
+
+    def list_provider_feedback(
+        self, ctx: AuthProfileContext, page: int, page_size: int
+    ) -> tuple[list[ComplaintFeedbackItem], int]:
+        offset = (page - 1) * page_size
+        try:
+            res = (
+                self._client.table("complaint_feedback")
+                .select("*", count="exact")
+                .eq("provider_id", str(ctx.user_id))
+                .order("created_at", desc=True)
+                .range(offset, offset + page_size - 1)
+                .execute()
+            )
+        except Exception:
+            return [], 0
+        rows = res.data or []
+        total = res.count if res.count is not None else len(rows)
+        return self._hydrate_feedback_rows(rows), total

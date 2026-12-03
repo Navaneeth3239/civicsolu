@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, PauseCircle } from 'lucide-react';
+import { RatingStars } from '@shared/components/RatingStars';
 import { ActionButton, EmptyState, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import type { ProviderAdminItem, ProviderApprovalStatus } from '@shared/types/api';
 import { AdminLayout } from '../../components/AdminLayout';
@@ -79,6 +80,7 @@ export const AdminProvidersPage: React.FC = () => {
                 <tr>
                   <th className="px-5 py-3.5">Provider</th>
                   <th className="px-5 py-3.5">Assigned Categories</th>
+                  <th className="px-5 py-3.5">Rating</th>
                   <th className="px-5 py-3.5">Approval</th>
                   <th className="px-5 py-3.5 text-right">Actions</th>
                 </tr>
@@ -107,6 +109,18 @@ export const AdminProvidersPage: React.FC = () => {
                           <span className="text-xs text-slate-400">No categories assigned</span>
                         )}
                       </div>
+                    </td>
+                    <td className="px-5 py-4">
+                      {p.average_rating ? (
+                        <div className="flex items-center gap-1.5">
+                          <RatingStars value={p.average_rating} />
+                          <span className="text-xs font-semibold text-[#14243A] tabular-nums">
+                            {p.average_rating.toFixed(1)} ({p.rating_count ?? 0})
+                          </span>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-slate-400">No ratings yet</span>
+                      )}
                     </td>
                     <td className="px-5 py-4">
                       <span

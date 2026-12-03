@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, Camera, CheckCircle2, MapPin, Play, User } from 'lucide-react';
 import { PriorityBadge } from '@shared/components/PriorityBadge';
+import { RatingStars } from '@shared/components/RatingStars';
 import { StatusChip } from '@shared/components/StatusChip';
 import { StatusTimeline } from '@shared/components/StatusTimeline';
 import { ActionButton, ErrorState, SkeletonCard } from '@shared/components/StateViews';
@@ -209,6 +210,44 @@ export const ProviderTaskDetailPage: React.FC<{ unreadCount: number }> = ({ unre
                 </div>
               )}
             </section>
+          )}
+
+          {detail.status === 'completed' && (
+            <>
+              {detail.completion_notes && (
+                <section className="bg-emerald-50 border border-emerald-200 rounded-[14px] p-4 space-y-1">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                    Your Completed Work Note
+                  </h2>
+                  <p className="text-sm text-emerald-950">{detail.completion_notes}</p>
+                </section>
+              )}
+
+              <section className="bg-white border border-slate-200 rounded-[14px] p-5 shadow-sm space-y-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Resident Rating &amp; Feedback
+                </h2>
+                {detail.feedback ? (
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <RatingStars value={detail.feedback.rating} size="md" />
+                      <span className="text-sm font-bold text-[#14243A] tabular-nums">
+                        {detail.feedback.rating} / 5
+                      </span>
+                    </div>
+                    {detail.feedback.comment && (
+                      <p className="text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-[10px] p-3">
+                        {detail.feedback.comment}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-500">
+                    Awaiting rating and feedback from the resident.
+                  </p>
+                )}
+              </section>
+            </>
           )}
 
           {detail.attachments.length > 0 && (

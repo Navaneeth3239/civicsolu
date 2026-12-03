@@ -46,6 +46,8 @@ class MeResponse(BaseModel):
     approval_status: ProviderApprovalStatus | None = None
     is_available: bool | None = None
     eligible_categories: list[CategorySummary] = []
+    average_rating: float | None = None
+    rating_count: int = 0
 
 
 class ProviderSignupRequest(BaseModel):

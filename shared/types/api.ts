@@ -60,6 +60,8 @@ export interface MeResponse {
   approval_status?: ProviderApprovalStatus | null;
   is_available?: boolean | null;
   eligible_categories: CategorySummary[];
+  average_rating?: number | null;
+  rating_count?: number;
 }
 
 export interface ProviderPublicSummary {
@@ -120,12 +122,25 @@ export interface ComplaintSummary {
   updated_at: string;
 }
 
+export interface ComplaintFeedbackItem {
+  id: string;
+  complaint_id: string;
+  resident_id: string;
+  resident_name: string;
+  provider_id: string;
+  provider_name: string;
+  rating: number;
+  comment: string;
+  created_at: string;
+}
+
 export interface ComplaintDetail extends ComplaintSummary {
   completion_notes?: string | null;
   assigned_provider?: ProviderPublicSummary | null;
   resident?: ResidentBrief | null;
   history: StatusHistoryItem[];
   attachments: AttachmentItem[];
+  feedback?: ComplaintFeedbackItem | null;
 }
 
 export interface NotificationItem {
@@ -188,6 +203,8 @@ export interface ProviderAdminItem {
   is_available: boolean;
   is_active: boolean;
   categories: Array<{ id: string; name: string }>;
+  average_rating?: number | null;
+  rating_count?: number;
   created_at: string;
 }
 

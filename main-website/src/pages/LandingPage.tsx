@@ -7,8 +7,10 @@ import {
   ClipboardCheck,
   Droplets,
   Hammer,
+  HardHat,
   Lock,
   ShieldCheck,
+  Shirt,
   Sparkles,
   UserCheck,
   Wind,
@@ -26,7 +28,9 @@ const SERVICES = [
   { name: 'Elevator & Lift', desc: 'Lift sensors, doors & safety checks', Icon: ArrowUpDown },
   { name: 'Security & Intercom', desc: 'Gate access, CCTV & intercom units', Icon: ShieldCheck },
   { name: 'HVAC & Cooling', desc: 'Ventilation, ducts & exhaust units', Icon: Wind },
-  { name: 'General Maintenance', desc: 'Masonry, painting & facility repairs', Icon: Wrench },
+  { name: 'General Maintenance', desc: 'Painting & miscellaneous facility repairs', Icon: Wrench },
+  { name: 'Laundry', desc: 'Wash, ironing, dry cleaning & utility pickup', Icon: Shirt },
+  { name: 'Civil Services', desc: 'Masonry, tiling, waterproofing & plastering', Icon: HardHat },
 ];
 
 export const LandingPage: React.FC = () => {
@@ -213,7 +217,7 @@ export const LandingPage: React.FC = () => {
               </p>
             </div>
 
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
               {SERVICES.map(({ name, desc, Icon }) => (
                 <div
                   key={name}

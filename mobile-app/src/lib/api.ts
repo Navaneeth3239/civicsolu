@@ -5,6 +5,7 @@ import type {
   AttachmentType,
   CategorySummary,
   ComplaintDetail,
+  ComplaintFeedbackItem,
   ComplaintPriority,
   ComplaintStatus,
   ComplaintSummary,
@@ -165,6 +166,14 @@ export const mobileApi = {
       method: 'POST',
       body: JSON.stringify({ completion_notes: completionNotes }),
     }),
+
+  submitComplaintFeedback: (id: string, rating: number, comment: string) =>
+    request<ComplaintFeedbackItem>(`/complaints/${id}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify({ rating, comment }),
+    }),
+
+  getProviderFeedback: () => request<PaginatedResponse<ComplaintFeedbackItem>>('/provider/feedback'),
 
   getNotifications: () => request<PaginatedResponse<NotificationItem>>('/notifications'),
   markNotificationRead: (id: string) =>

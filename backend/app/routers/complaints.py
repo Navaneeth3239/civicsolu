@@ -18,6 +18,8 @@ from app.schemas.complaints import (
     ComplaintCompleteRequest,
     ComplaintCreateRequest,
     ComplaintDetailResponse,
+    ComplaintFeedbackCreateRequest,
+    ComplaintFeedbackItem,
     ComplaintSummary,
     ComplaintTransitionRequest,
 )
@@ -106,6 +108,22 @@ def complete_complaint(
     store: DataStore = Depends(get_store),
 ) -> ComplaintDetailResponse:
     return store.complete_complaint(ctx, complaint_id, completion_notes=payload.completion_notes)
+
+
+@router.post(
+    "/{complaint_id}/feedback",
+    response_model=ComplaintFeedbackItem,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_complaint_feedback(
+    complaint_id: UUID,
+    payload: ComplaintFeedbackCreateRequest,
+    ctx: AuthProfileContext = Depends(require_verified_resident),
+    store: DataStore = Depends(get_store),
+) -> ComplaintFeedbackItem:
+    return store.submit_feedback(
+        ctx=ctx, complaint_id=complaint_id, rating=payload.rating, comment=payload.comment
+    )
 
 
 @router.post(
