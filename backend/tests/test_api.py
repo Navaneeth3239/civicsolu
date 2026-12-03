@@ -688,3 +688,70 @@ def test_feedback_and_rating_on_completed_work(env):
     wb = load_workbook(BytesIO(exp.content))
     assert wb["Complaints"]["P2"].value == 5
     assert wb["Complaints"]["Q2"].value == "Quick repair and very neat work!"
+
+
+def test_admin_only_resident_creation(env):
+    client: TestClient = env["client"]
+    admin_hdr = auth_header(env["admin_id"])
+    res_hdr = auth_header(env["resident_id"])
+    units = client.get("/api/v1/admin/units", headers=admin_hdr).json()
+    unit_id = units[0]["id"]
+
+    # Non-admin cannot create resident accounts (403)
+    forbidden_res = client.post(
+        "/api/v1/admin/residents",
+        headers=res_hdr,
+        json={
+            "full_name": "Unauthorized Resident",
+            "email": "unauth.res@apt1.test",
+            "phone": "+919800011122",
+            "unit_id": unit_id,
+            "password": "Password123!",
+        },
+    )
+    assert forbidden_res.status_code == 403
+
+    # Admin creates verified resident (201)
+    created = client.post(
+        "/api/v1/admin/residents",
+        headers=admin_hdr,
+        json={
+            "full_name": "Karthik Resident",
+            "email": "karthik@apt1.test",
+            "phone": "+919800011122",
+            "unit_id": unit_id,
+            "password": "Password123!",
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert body["email"] == "karthik@apt1.test"
+    assert body["verification_status"] == "verified"
+
+    # Duplicate email returns 409
+    dup = client.post(
+        "/api/v1/admin/residents",
+        headers=admin_hdr,
+        json={
+            "full_name": "Karthik Duplicate",
+            "email": "karthik@apt1.test",
+            "phone": "+919800011122",
+            "unit_id": unit_id,
+            "password": "Password123!",
+        },
+    )
+    assert dup.status_code == 409
+
+    # Newly created resident can immediately submit a complaint
+    new_res_hdr = auth_header(UUID(body["user_id"]), "karthik@apt1.test")
+    post_c = client.post(
+        "/api/v1/complaints",
+        headers=new_res_hdr,
+        json={
+            "category_id": str(env["plumbing_id"]),
+            "title": "Washroom tap issue",
+            "description": "Tap handle is leaking steadily.",
+            "location_label": "Unit A-101",
+        },
+    )
+    assert post_c.status_code == 201

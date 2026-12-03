@@ -127,6 +127,18 @@ export const adminApi = {
 
   getResidents: (page = 1) =>
     request<PaginatedResponse<ResidentAdminItem>>(`/admin/residents?page=${page}`),
+  createResident: (payload: {
+    full_name: string;
+    email: string;
+    phone: string;
+    unit_id: string;
+    password: string;
+    verification_status?: VerificationStatus;
+  }) =>
+    request<ResidentAdminItem>('/admin/residents', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   verifyResident: (userId: string, verificationStatus: VerificationStatus) =>
     request<ResidentAdminItem>(`/admin/residents/${userId}/verify`, {
       method: 'PATCH',

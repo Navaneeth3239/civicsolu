@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from app.core.store import AuthProfileContext, DataStore
 from app.dependencies.auth import get_store, require_admin
 from app.schemas.admin import (
+    AdminCreateResidentRequest,
     AdminDashboardMetrics,
     AnnouncementCreateRequest,
     AnnouncementItem,
@@ -100,6 +101,15 @@ def list_residents(
         page_size=page_size,
         has_more=(page * page_size) < total,
     )
+
+
+@router.post("/residents", response_model=ResidentAdminItem, status_code=status.HTTP_201_CREATED)
+def create_resident(
+    payload: AdminCreateResidentRequest,
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> ResidentAdminItem:
+    return store.create_admin_resident(ctx, payload)
 
 
 @router.patch("/residents/{resident_user_id}/verify", response_model=ResidentAdminItem)

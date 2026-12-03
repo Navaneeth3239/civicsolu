@@ -50,6 +50,15 @@ class ResidentVerifyRequest(BaseModel):
     verification_status: VerificationStatus
 
 
+class AdminCreateResidentRequest(BaseModel):
+    full_name: str = Field(min_length=2, max_length=100)
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$", max_length=160)
+    phone: str = Field(min_length=7, max_length=24)
+    unit_id: UUID
+    password: str = Field(min_length=8, max_length=72)
+    verification_status: VerificationStatus = VerificationStatus.VERIFIED
+
+
 class ProviderAdminItem(BaseModel):
     user_id: UUID
     email: str

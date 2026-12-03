@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationAppError
 from app.core.store import AuthProfileContext
 from app.schemas.admin import (
+    AdminCreateResidentRequest,
     AdminDashboardMetrics,
     AnnouncementItem,
     BlockItem,
@@ -722,6 +723,48 @@ class InMemoryDataStore:
             verification_status=r["verification_status"],
             is_active=p["is_active"],
             created_at=r["created_at"],
+        )
+
+    def create_admin_resident(
+        self, ctx: AuthProfileContext, payload: AdminCreateResidentRequest
+    ) -> ResidentAdminItem:
+        u = self.units.get(payload.unit_id)
+        if not u or u["apartment_id"] != ctx.apartment_id:
+            raise NotFoundError("Selected unit not found in your apartment")
+        email = payload.email.strip().lower()
+        if any(p["email"].lower() == email for p in self.profiles.values()):
+            raise ConflictError("An account with this email address already exists")
+
+        uid = uuid4()
+        now = datetime.now(UTC)
+        self.profiles[uid] = {
+            "id": uid,
+            "email": email,
+            "full_name": payload.full_name.strip(),
+            "phone": payload.phone.strip(),
+            "role": AppRole.RESIDENT,
+            "apartment_id": ctx.apartment_id,
+            "is_active": True,
+        }
+        self.residents[uid] = {
+            "user_id": uid,
+            "apartment_id": ctx.apartment_id,
+            "unit_id": payload.unit_id,
+            "verification_status": payload.verification_status,
+            "created_at": now,
+        }
+        b = self.blocks[u["block_id"]]
+        return ResidentAdminItem(
+            user_id=uid,
+            email=email,
+            full_name=payload.full_name.strip(),
+            phone=payload.phone.strip(),
+            unit_id=payload.unit_id,
+            unit_number=u["unit_number"],
+            block_name=b["name"],
+            verification_status=payload.verification_status,
+            is_active=True,
+            created_at=now,
         )
 
     def list_admin_providers(

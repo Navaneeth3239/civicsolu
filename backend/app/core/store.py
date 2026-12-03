@@ -10,6 +10,7 @@ from supabase import Client, create_client
 from app.core.config import Settings
 from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError, ValidationAppError
 from app.schemas.admin import (
+    AdminCreateResidentRequest,
     AdminDashboardMetrics,
     AnnouncementItem,
     BlockItem,
@@ -158,6 +159,10 @@ class DataStore(Protocol):
 
     def verify_resident(
         self, ctx: AuthProfileContext, resident_user_id: UUID, status_val: VerificationStatus
+    ) -> ResidentAdminItem: ...
+
+    def create_admin_resident(
+        self, ctx: AuthProfileContext, payload: AdminCreateResidentRequest
     ) -> ResidentAdminItem: ...
 
     def list_admin_providers(
@@ -1008,6 +1013,91 @@ class SupabaseDataStore:
             if item.user_id == resident_user_id:
                 return item
         raise NotFoundError("Resident not found after update")
+
+    def create_admin_resident(
+        self, ctx: AuthProfileContext, payload: AdminCreateResidentRequest
+    ) -> ResidentAdminItem:
+        unit_row = _single_or_none(
+            self._client.table("units")
+            .select("id, unit_number, blocks(name)")
+            .eq("id", str(payload.unit_id))
+            .eq("apartment_id", str(ctx.apartment_id))
+        )
+        if not unit_row:
+            raise NotFoundError("Selected unit not found in your apartment")
+
+        normalized_email = payload.email.strip().lower()
+        existing_profile = _single_or_none(
+            self._client.table("profiles").select("id").eq("email", normalized_email)
+        )
+        if existing_profile:
+            raise ConflictError("An account with this email address already exists")
+
+        try:
+            created = self._client.auth.admin.create_user(
+                {
+                    "email": normalized_email,
+                    "password": payload.password,
+                    "email_confirm": True,
+                    "user_metadata": {"full_name": payload.full_name.strip()},
+                }
+            )
+            user_id = str(created.user.id)
+        except Exception as exc:
+            msg = str(exc).lower()
+            if "already" in msg or "exists" in msg or "registered" in msg:
+                raise ConflictError("An account with this email address already exists") from exc
+            raise ValidationAppError(f"Unable to register auth user: {exc}") from exc
+
+        now_iso = datetime.now(UTC).isoformat()
+        try:
+            self._client.table("profiles").insert(
+                {
+                    "id": user_id,
+                    "email": normalized_email,
+                    "full_name": payload.full_name.strip(),
+                    "phone": payload.phone.strip(),
+                    "role": AppRole.RESIDENT.value,
+                    "apartment_id": str(ctx.apartment_id),
+                    "is_active": True,
+                }
+            ).execute()
+
+            self._client.table("residents").insert(
+                {
+                    "user_id": user_id,
+                    "apartment_id": str(ctx.apartment_id),
+                    "unit_id": str(payload.unit_id),
+                    "verification_status": payload.verification_status.value,
+                    "verified_by": str(ctx.user_id)
+                    if payload.verification_status == VerificationStatus.VERIFIED
+                    else None,
+                    "verified_at": now_iso if payload.verification_status == VerificationStatus.VERIFIED else None,
+                }
+            ).execute()
+        except Exception as exc:
+            try:
+                self._client.auth.admin.delete_user(user_id)
+            except Exception:
+                pass
+            raise AppError(
+                code="resident_creation_failed",
+                message="Could not provision resident profile",
+                status_code=500,
+            ) from exc
+
+        return ResidentAdminItem(
+            user_id=UUID(user_id),
+            email=normalized_email,
+            full_name=payload.full_name.strip(),
+            phone=payload.phone.strip(),
+            unit_id=UUID(unit_row["id"]),
+            unit_number=unit_row["unit_number"],
+            block_name=(unit_row.get("blocks") or {}).get("name", ""),
+            verification_status=payload.verification_status,
+            is_active=True,
+            created_at=datetime.now(UTC),
+        )
 
     def list_admin_providers(
         self, ctx: AuthProfileContext, page: int, page_size: int
