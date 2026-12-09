@@ -24,6 +24,21 @@ class ComplaintCompleteRequest(BaseModel):
     completion_notes: str = Field(min_length=3, max_length=1000)
 
 
+class ComplaintConfirmRequest(BaseModel):
+    remarks: str | None = Field(default=None, max_length=500)
+
+
+class ComplaintReopenRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=1000)
+    reassign: bool = False
+
+
+class MeTooResponse(BaseModel):
+    complaint_id: UUID
+    me_too_count: int
+    has_me_too: bool
+
+
 class ComplaintFeedbackCreateRequest(BaseModel):
     rating: int = Field(ge=1, le=5)
     comment: str = Field(default="", max_length=1000)
@@ -92,6 +107,15 @@ class ComplaintSummary(BaseModel):
     assigned_provider_name: str | None = None
     resident_name: str | None = None
     unit_number: str | None = None
+    me_too_count: int = 0
+    has_me_too: bool = False
+    resident_confirmed_at: datetime | None = None
+    reopen_count: int = 0
+    last_reopened_at: datetime | None = None
+    escalated_at: datetime | None = None
+    is_preventive: bool = False
+    schedule_id: UUID | None = None
+    is_own_complaint: bool | None = None
     created_at: datetime
     accepted_at: datetime | None = None
     started_at: datetime | None = None

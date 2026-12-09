@@ -6,6 +6,7 @@ import { ActionButton, ErrorState, SkeletonCard } from '@shared/components/State
 import type { ComplaintPriority } from '@shared/types/api';
 import { MobileLayout } from '../../components/MobileLayout';
 import { useAuth } from '../../contexts/AuthContext';
+import { useI18n } from '../../contexts/I18nContext';
 import { mobileApi } from '../../lib/api';
 
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -13,6 +14,7 @@ const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
   const { user } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -112,7 +114,7 @@ export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCo
   };
 
   return (
-    <MobileLayout title="Report Complaint" unreadCount={unreadCount}>
+    <MobileLayout title={t('reportComplaintTitle')} unreadCount={unreadCount}>
       {categoriesQuery.isLoading ? (
         <SkeletonCard count={2} />
       ) : categoriesQuery.isError ? (
@@ -137,7 +139,7 @@ export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCo
 
           <div>
             <label htmlFor="category" className="block text-sm font-semibold text-[#14243A] mb-1.5">
-              Service Category
+              {t('serviceCategory')}
             </label>
             <select
               id="category"
@@ -155,7 +157,7 @@ export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCo
 
           <div>
             <label htmlFor="title" className="block text-sm font-semibold text-[#14243A] mb-1.5">
-              Issue Title
+              {t('issueTitle')}
             </label>
             <input
               id="title"
@@ -172,7 +174,7 @@ export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCo
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="location" className="block text-sm font-semibold text-[#14243A] mb-1.5">
-                Location
+                {t('locationLabel')}
               </label>
               <input
                 id="location"
@@ -188,7 +190,7 @@ export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCo
 
             <div>
               <label htmlFor="priority" className="block text-sm font-semibold text-[#14243A] mb-1.5">
-                Priority
+                {t('priorityLabel')}
               </label>
               <select
                 id="priority"
@@ -196,17 +198,17 @@ export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCo
                 onChange={(e) => setPriority(e.target.value as ComplaintPriority)}
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-[10px] border border-slate-300 bg-white text-sm focus:border-[#087F82] focus:outline-none"
               >
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-                <option value="urgent">Urgent</option>
+                <option value="low">{t('priorityLow')}</option>
+                <option value="medium">{t('priorityMedium')}</option>
+                <option value="high">{t('priorityHigh')}</option>
+                <option value="urgent">{t('priorityUrgent')}</option>
               </select>
             </div>
           </div>
 
           <div>
             <label htmlFor="description" className="block text-sm font-semibold text-[#14243A] mb-1.5">
-              Description
+              {t('descriptionLabel')}
             </label>
             <textarea
               id="description"
@@ -251,7 +253,7 @@ export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCo
           </div>
 
           <ActionButton type="submit" loading={submitting} fullWidth>
-            {submitting ? 'Submitting Complaint...' : 'Submit Complaint'}
+            {submitting ? t('submittingBtn') : t('submitComplaintBtn')}
           </ActionButton>
         </form>
       )}

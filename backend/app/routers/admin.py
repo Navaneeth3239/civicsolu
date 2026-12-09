@@ -17,9 +17,15 @@ from app.schemas.admin import (
     BlockItem,
     CategoryCreateRequest,
     CategoryUpdateRequest,
+    MaintenanceRunResult,
+    PreventiveScheduleCreateRequest,
+    PreventiveScheduleItem,
+    PreventiveScheduleUpdateRequest,
     ProviderAdminItem,
     ProviderApprovalRequest,
+    ProviderPreviewResponse,
     ResidentAdminItem,
+    ResidentPreviewResponse,
     ResidentVerifyRequest,
     UnitAdminItem,
     UnitCreateRequest,
@@ -122,6 +128,15 @@ def verify_resident(
     return store.verify_resident(ctx, resident_user_id, payload.verification_status)
 
 
+@router.get("/residents/{resident_user_id}/preview", response_model=ResidentPreviewResponse)
+def get_resident_preview(
+    resident_user_id: UUID,
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> ResidentPreviewResponse:
+    return store.get_resident_preview(ctx, resident_user_id)
+
+
 @router.get("/providers", response_model=PaginatedResponse[ProviderAdminItem])
 def list_providers(
     page: int = Query(default=1, ge=1),
@@ -152,6 +167,15 @@ def update_provider_approval(
         approval_status=payload.approval_status,
         category_ids=payload.category_ids,
     )
+
+
+@router.get("/providers/{provider_user_id}/preview", response_model=ProviderPreviewResponse)
+def get_provider_preview(
+    provider_user_id: UUID,
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> ProviderPreviewResponse:
+    return store.get_provider_preview(ctx, provider_user_id)
 
 
 @router.get("/blocks", response_model=list[BlockItem])
@@ -244,3 +268,51 @@ def create_announcement(
         is_pinned=payload.is_pinned,
         expires_at=payload.expires_at,
     )
+
+
+@router.get("/maintenance/schedules", response_model=list[PreventiveScheduleItem])
+def list_admin_maintenance_schedules(
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> list[PreventiveScheduleItem]:
+    return store.list_maintenance_schedules(ctx, include_inactive=True)
+
+
+@router.post(
+    "/maintenance/schedules",
+    response_model=PreventiveScheduleItem,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_admin_maintenance_schedule(
+    payload: PreventiveScheduleCreateRequest,
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> PreventiveScheduleItem:
+    return store.create_maintenance_schedule(ctx, payload)
+
+
+@router.patch("/maintenance/schedules/{schedule_id}", response_model=PreventiveScheduleItem)
+def update_admin_maintenance_schedule(
+    schedule_id: UUID,
+    payload: PreventiveScheduleUpdateRequest,
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> PreventiveScheduleItem:
+    return store.update_maintenance_schedule(ctx, schedule_id, payload)
+
+
+@router.delete("/maintenance/schedules/{schedule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_admin_maintenance_schedule(
+    schedule_id: UUID,
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> None:
+    store.delete_maintenance_schedule(ctx, schedule_id)
+
+
+@router.post("/maintenance/run-due", response_model=MaintenanceRunResult)
+def trigger_admin_automation_cycle(
+    ctx: AuthProfileContext = Depends(require_admin),
+    store: DataStore = Depends(get_store),
+) -> MaintenanceRunResult:
+    return store.run_automation_cycle(apartment_id=ctx.apartment_id)

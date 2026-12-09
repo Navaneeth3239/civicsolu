@@ -2,11 +2,17 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 
 from app.core.store import AuthProfileContext, DataStore
 from app.dependencies.auth import get_current_user, get_store
-from app.schemas.admin import AnnouncementItem, NotificationItem
+from app.schemas.admin import (
+    AnnouncementItem,
+    NotificationItem,
+    PreventiveScheduleItem,
+    PushTokenItem,
+    PushTokenRegisterRequest,
+)
 from app.schemas.auth import CategorySummary, MeResponse
 from app.schemas.common import PaginatedResponse
 
@@ -71,3 +77,20 @@ def list_announcements(
         page_size=page_size,
         has_more=(page * page_size) < total,
     )
+
+
+@router.get("/maintenance/schedules", response_model=list[PreventiveScheduleItem])
+def list_public_apartment_maintenance_schedules(
+    ctx: AuthProfileContext = Depends(get_current_user),
+    store: DataStore = Depends(get_store),
+) -> list[PreventiveScheduleItem]:
+    return store.list_maintenance_schedules(ctx, include_inactive=False)
+
+
+@router.post("/me/push-tokens", response_model=PushTokenItem, status_code=status.HTTP_201_CREATED)
+def register_push_token(
+    payload: PushTokenRegisterRequest,
+    ctx: AuthProfileContext = Depends(get_current_user),
+    store: DataStore = Depends(get_store),
+) -> PushTokenItem:
+    return store.register_push_token(ctx, payload)

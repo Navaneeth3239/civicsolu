@@ -9,7 +9,10 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
 import { AdminComplaintsPage } from './pages/admin/AdminComplaintsPage';
 import { AdminResidentsPage } from './pages/admin/AdminResidentsPage';
+import { AdminResidentPreviewPage } from './pages/admin/AdminResidentPreviewPage';
 import { AdminProvidersPage } from './pages/admin/AdminProvidersPage';
+import { AdminProviderPreviewPage } from './pages/admin/AdminProviderPreviewPage';
+import { AdminMaintenanceCalendarPage } from './pages/admin/AdminMaintenanceCalendarPage';
 import { AdminApartmentsPage } from './pages/admin/AdminApartmentsPage';
 import { AdminAnnouncementsPage } from './pages/admin/AdminAnnouncementsPage';
 
@@ -48,8 +51,13 @@ const AppRoutes: React.FC = () => {
       />
       <Route path="/admin/dashboard" element={requireAdmin(<AdminDashboardPage />)} />
       <Route path="/admin/complaints" element={requireAdmin(<AdminComplaintsPage />)} />
+      <Route path="/admin/maintenance" element={requireAdmin(<AdminMaintenanceCalendarPage />)} />
       <Route path="/admin/residents" element={requireAdmin(<AdminResidentsPage />)} />
+      <Route path="/admin/residents/previw" element={requireAdmin(<AdminResidentPreviewPage />)} />
+      <Route path="/admin/residents/previw/:id" element={requireAdmin(<AdminResidentPreviewPage />)} />
       <Route path="/admin/providers" element={requireAdmin(<AdminProvidersPage />)} />
+      <Route path="/admin/providers/previw" element={requireAdmin(<AdminProviderPreviewPage />)} />
+      <Route path="/admin/providers/previw/:id" element={requireAdmin(<AdminProviderPreviewPage />)} />
       <Route path="/admin/apartments" element={requireAdmin(<AdminApartmentsPage />)} />
       <Route path="/admin/announcements" element={requireAdmin(<AdminAnnouncementsPage />)} />
       <Route path="*" element={<Navigate to="/" replace />} />

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
@@ -10,14 +10,25 @@ from supabase import Client, create_client
 from app.core.config import Settings
 from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError, ValidationAppError
 from app.schemas.admin import (
+    ActivityTimelineEntry,
     AdminCreateResidentRequest,
     AdminDashboardMetrics,
     AnnouncementItem,
     BlockItem,
     CategoryCount,
+    MaintenanceRunResult,
     NotificationItem,
+    PreventiveScheduleCreateRequest,
+    PreventiveScheduleItem,
+    PreventiveScheduleUpdateRequest,
+    ProviderActivityStats,
     ProviderAdminItem,
+    ProviderPreviewResponse,
+    PushTokenItem,
+    PushTokenRegisterRequest,
+    ResidentActivityStats,
     ResidentAdminItem,
+    ResidentPreviewResponse,
     StatusCount,
     UnitAdminItem,
 )
@@ -35,6 +46,7 @@ from app.schemas.common import (
     ComplaintPriority,
     ComplaintStatus,
     ProviderApprovalStatus,
+    RecurrenceFrequency,
     VerificationStatus,
 )
 from app.schemas.complaints import (
@@ -42,10 +54,12 @@ from app.schemas.complaints import (
     ComplaintDetailResponse,
     ComplaintFeedbackItem,
     ComplaintSummary,
+    MeTooResponse,
     ProviderPublicSummary,
     ResidentBrief,
     StatusHistoryItem,
 )
+from app.services.push import PushDispatcher
 
 
 @dataclass
@@ -89,6 +103,26 @@ class DataStore(Protocol):
         page: int,
         page_size: int,
     ) -> tuple[list[ComplaintSummary], int]: ...
+
+    def list_apartment_complaints(
+        self,
+        ctx: AuthProfileContext,
+        status_filter: ComplaintStatus | None,
+        category_id: UUID | None,
+        search: str | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[ComplaintSummary], int]: ...
+
+    def toggle_me_too(self, ctx: AuthProfileContext, complaint_id: UUID) -> MeTooResponse: ...
+
+    def confirm_complaint(
+        self, ctx: AuthProfileContext, complaint_id: UUID, remarks: str | None
+    ) -> ComplaintDetailResponse: ...
+
+    def reopen_complaint(
+        self, ctx: AuthProfileContext, complaint_id: UUID, reason: str, reassign: bool
+    ) -> ComplaintDetailResponse: ...
 
     def list_provider_available(
         self,
@@ -220,6 +254,34 @@ class DataStore(Protocol):
         self, ctx: AuthProfileContext, page: int, page_size: int
     ) -> tuple[list[ComplaintFeedbackItem], int]: ...
 
+    def register_push_token(
+        self, ctx: AuthProfileContext, payload: PushTokenRegisterRequest
+    ) -> PushTokenItem: ...
+
+    def get_resident_preview(
+        self, ctx: AuthProfileContext, resident_user_id: UUID
+    ) -> ResidentPreviewResponse: ...
+
+    def get_provider_preview(
+        self, ctx: AuthProfileContext, provider_user_id: UUID
+    ) -> ProviderPreviewResponse: ...
+
+    def list_maintenance_schedules(
+        self, ctx: AuthProfileContext, include_inactive: bool = False
+    ) -> list[PreventiveScheduleItem]: ...
+
+    def create_maintenance_schedule(
+        self, ctx: AuthProfileContext, payload: PreventiveScheduleCreateRequest
+    ) -> PreventiveScheduleItem: ...
+
+    def update_maintenance_schedule(
+        self, ctx: AuthProfileContext, schedule_id: UUID, payload: PreventiveScheduleUpdateRequest
+    ) -> PreventiveScheduleItem: ...
+
+    def delete_maintenance_schedule(self, ctx: AuthProfileContext, schedule_id: UUID) -> None: ...
+
+    def run_automation_cycle(self, apartment_id: UUID | None = None) -> MaintenanceRunResult: ...
+
 
 def _single_or_none(query: Any) -> dict[str, Any] | None:
     """Safely fetch zero or one row without triggering postgrest-py maybe_single NoneType errors."""
@@ -236,6 +298,7 @@ class SupabaseDataStore:
             raise RuntimeError("SUPABASE_URL and SUPABASE_SECRET_KEY must be configured")
         self._settings = settings
         self._client: Client = create_client(settings.supabase_url, settings.supabase_secret_key)
+        self._push = PushDispatcher(settings)
 
     def health_check(self) -> bool:
         resp = self._client.table("categories").select("id").limit(1).execute()
@@ -349,24 +412,57 @@ class SupabaseDataStore:
         rows = query.execute().data or []
         return [CategorySummary(**row) for row in rows]
 
+    def _get_me_too_stats(
+        self, complaint_ids: list[str], current_user_id: UUID | None
+    ) -> tuple[dict[str, int], set[str]]:
+        if not complaint_ids:
+            return {}, set()
+        counts: dict[str, int] = {}
+        joined: set[str] = set()
+        try:
+            votes = (
+                self._client.table("complaint_me_too")
+                .select("complaint_id, user_id")
+                .in_("complaint_id", complaint_ids)
+                .execute()
+                .data
+                or []
+            )
+        except Exception:
+            return counts, joined
+        uid_str = str(current_user_id) if current_user_id else None
+        for v in votes:
+            cid = v["complaint_id"]
+            counts[cid] = counts.get(cid, 0) + 1
+            if uid_str and v["user_id"] == uid_str:
+                joined.add(cid)
+        return counts, joined
+
     def _hydrate_complaints(
-        self, rows: list[dict[str, Any]], include_resident_pii: bool
+        self,
+        rows: list[dict[str, Any]],
+        include_resident_pii: bool,
+        current_user_id: UUID | None = None,
     ) -> list[ComplaintSummary]:
         if not rows:
             return []
 
+        complaint_ids = [row["id"] for row in rows]
         cat_ids = list({row["category_id"] for row in rows})
         cats_data = (
             self._client.table("categories").select("id, name, slug").in_("id", cat_ids).execute().data or []
         )
         cat_map = {c["id"]: c for c in cats_data}
+        me_too_counts, me_too_joined = self._get_me_too_stats(complaint_ids, current_user_id)
 
+        uid_str = str(current_user_id) if current_user_id else None
         profile_ids: set[str] = set()
         unit_ids: set[str] = set()
         for row in rows:
             if row.get("assigned_provider_id"):
                 profile_ids.add(row["assigned_provider_id"])
-            if include_resident_pii:
+            can_see_row_pii = include_resident_pii or (uid_str is not None and row["resident_id"] == uid_str)
+            if can_see_row_pii:
                 profile_ids.add(row["resident_id"])
                 if row.get("unit_id"):
                     unit_ids.add(row["unit_id"])
@@ -395,8 +491,9 @@ class SupabaseDataStore:
         for r in rows:
             cat = cat_map.get(r["category_id"], {"name": "Maintenance", "slug": "general"})
             prov = prof_map.get(r.get("assigned_provider_id") or "")
-            res_prof = prof_map.get(r["resident_id"]) if include_resident_pii else None
-            unit_row = unit_map.get(r.get("unit_id") or "") if include_resident_pii else None
+            can_see_row_pii = include_resident_pii or (uid_str is not None and r["resident_id"] == uid_str)
+            res_prof = prof_map.get(r["resident_id"]) if can_see_row_pii else None
+            unit_row = unit_map.get(r.get("unit_id") or "") if can_see_row_pii else None
             summaries.append(
                 ComplaintSummary(
                     id=UUID(r["id"]),
@@ -416,6 +513,15 @@ class SupabaseDataStore:
                     assigned_provider_name=prov["full_name"] if prov else None,
                     resident_name=res_prof["full_name"] if res_prof else None,
                     unit_number=unit_row["unit_number"] if unit_row else None,
+                    me_too_count=me_too_counts.get(r["id"], int(r.get("me_too_count") or 0)),
+                    has_me_too=r["id"] in me_too_joined,
+                    resident_confirmed_at=r.get("resident_confirmed_at"),
+                    reopen_count=int(r.get("reopen_count") or 0),
+                    last_reopened_at=r.get("last_reopened_at"),
+                    escalated_at=r.get("escalated_at"),
+                    is_preventive=bool(r.get("is_preventive", False)),
+                    schedule_id=UUID(r["schedule_id"]) if r.get("schedule_id") else None,
+                    is_own_complaint=(r["resident_id"] == uid_str) if uid_str else None,
                     created_at=r["created_at"],
                     accepted_at=r.get("accepted_at"),
                     started_at=r.get("started_at"),
@@ -426,10 +532,14 @@ class SupabaseDataStore:
         return summaries
 
     def _build_detail(self, ctx: AuthProfileContext, row: dict[str, Any]) -> ComplaintDetailResponse:
-        include_resident_pii = ctx.role in (AppRole.RESIDENT, AppRole.ADMIN) or (
-            ctx.role == AppRole.SERVICE_PROVIDER and row.get("assigned_provider_id") == str(ctx.user_id)
+        include_resident_pii = (
+            ctx.role == AppRole.ADMIN
+            or (ctx.role == AppRole.RESIDENT and row["resident_id"] == str(ctx.user_id))
+            or (ctx.role == AppRole.SERVICE_PROVIDER and row.get("assigned_provider_id") == str(ctx.user_id))
         )
-        summary = self._hydrate_complaints([row], include_resident_pii=include_resident_pii)[0]
+        summary = self._hydrate_complaints(
+            [row], include_resident_pii=include_resident_pii, current_user_id=ctx.user_id
+        )[0]
 
         assigned_provider: ProviderPublicSummary | None = None
         if row.get("assigned_provider_id"):
@@ -572,7 +682,75 @@ class SupabaseDataStore:
         row = rpc_res.data
         if isinstance(row, list):
             row = row[0]
+        try:
+            self._notify_eligible_providers_for_complaint(row)
+        except Exception:
+            pass
         return self._build_detail(ctx, row)
+
+    def _notify_eligible_providers_for_complaint(self, complaint_row: dict[str, Any]) -> None:
+        apt_id = complaint_row["apartment_id"]
+        cat_id = complaint_row["category_id"]
+        cat_links = (
+            self._client.table("provider_categories")
+            .select("provider_id")
+            .eq("category_id", cat_id)
+            .execute()
+            .data
+            or []
+        )
+        candidate_ids = [r["provider_id"] for r in cat_links]
+        if not candidate_ids:
+            return
+        approved = (
+            self._client.table("service_providers")
+            .select("user_id")
+            .eq("apartment_id", apt_id)
+            .eq("approval_status", ProviderApprovalStatus.APPROVED.value)
+            .in_("user_id", candidate_ids)
+            .execute()
+            .data
+            or []
+        )
+        provider_ids = [r["user_id"] for r in approved]
+        if not provider_ids:
+            return
+
+        title = f"New {complaint_row['priority'].upper()} Job Available"
+        message = (
+            f"{complaint_row['complaint_code']}: {complaint_row['title']} at {complaint_row['location_label']}."
+        )
+        notifs = [
+            {
+                "recipient_id": pid,
+                "apartment_id": apt_id,
+                "complaint_id": complaint_row["id"],
+                "event_type": "new_job_available",
+                "title": title,
+                "message": message,
+            }
+            for pid in provider_ids
+        ]
+        self._client.table("notifications").insert(notifs).execute()
+
+        try:
+            tokens = (
+                self._client.table("device_push_tokens")
+                .select("token, platform")
+                .in_("user_id", provider_ids)
+                .eq("is_active", True)
+                .execute()
+                .data
+                or []
+            )
+            self._push.send_to_tokens(
+                tokens,
+                title=title,
+                body=message,
+                data={"complaint_id": complaint_row["id"], "event_type": "new_job_available"},
+            )
+        except Exception:
+            pass
 
     def list_resident_complaints(
         self,
@@ -599,7 +777,213 @@ class SupabaseDataStore:
         res = query.range(offset, offset + page_size - 1).execute()
         rows = res.data or []
         total = res.count if res.count is not None else len(rows)
-        return self._hydrate_complaints(rows, include_resident_pii=True), total
+        return self._hydrate_complaints(rows, include_resident_pii=True, current_user_id=ctx.user_id), total
+
+    def list_apartment_complaints(
+        self,
+        ctx: AuthProfileContext,
+        status_filter: ComplaintStatus | None,
+        category_id: UUID | None,
+        search: str | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[ComplaintSummary], int]:
+        offset = (page - 1) * page_size
+        query = (
+            self._client.table("complaints")
+            .select("*", count="exact")
+            .eq("apartment_id", str(ctx.apartment_id))
+            .order("created_at", desc=True)
+        )
+        if status_filter:
+            query = query.eq("status", status_filter.value)
+        if category_id:
+            query = query.eq("category_id", str(category_id))
+        if search:
+            q = search.strip()
+            query = query.or_(f"title.ilike.%{q}%,complaint_code.ilike.%{q}%,location_label.ilike.%{q}%")
+
+        res = query.range(offset, offset + page_size - 1).execute()
+        rows = res.data or []
+        total = res.count if res.count is not None else len(rows)
+        return self._hydrate_complaints(rows, include_resident_pii=False, current_user_id=ctx.user_id), total
+
+    def toggle_me_too(self, ctx: AuthProfileContext, complaint_id: UUID) -> MeTooResponse:
+        row = _single_or_none(self._client.table("complaints").select("*").eq("id", str(complaint_id)))
+        if not row:
+            raise NotFoundError("Complaint not found")
+        if UUID(row["apartment_id"]) != ctx.apartment_id:
+            raise ForbiddenError("Cross-apartment access is denied")
+        if row["resident_id"] == str(ctx.user_id):
+            raise ConflictError("You already submitted this complaint")
+
+        existing = _single_or_none(
+            self._client.table("complaint_me_too")
+            .select("id")
+            .eq("complaint_id", str(complaint_id))
+            .eq("user_id", str(ctx.user_id))
+        )
+        if existing:
+            self._client.table("complaint_me_too").delete().eq("id", existing["id"]).execute()
+            has_me_too = False
+        else:
+            self._client.table("complaint_me_too").insert(
+                {
+                    "complaint_id": str(complaint_id),
+                    "apartment_id": str(ctx.apartment_id),
+                    "user_id": str(ctx.user_id),
+                }
+            ).execute()
+            has_me_too = True
+
+        votes = (
+            self._client.table("complaint_me_too")
+            .select("id", count="exact")
+            .eq("complaint_id", str(complaint_id))
+            .execute()
+        )
+        count = votes.count if votes.count is not None else len(votes.data or [])
+        try:
+            self._client.table("complaints").update({"me_too_count": count}).eq("id", str(complaint_id)).execute()
+        except Exception:
+            pass
+        return MeTooResponse(complaint_id=complaint_id, me_too_count=count, has_me_too=has_me_too)
+
+    def confirm_complaint(
+        self, ctx: AuthProfileContext, complaint_id: UUID, remarks: str | None
+    ) -> ComplaintDetailResponse:
+        row = _single_or_none(self._client.table("complaints").select("*").eq("id", str(complaint_id)))
+        if not row:
+            raise NotFoundError("Complaint not found")
+        if UUID(row["apartment_id"]) != ctx.apartment_id or row["resident_id"] != str(ctx.user_id):
+            raise ForbiddenError("Only the submitting resident can confirm completion")
+        if row["status"] != ComplaintStatus.COMPLETED.value:
+            raise ConflictError("Only completed complaints can be confirmed")
+        if row.get("resident_confirmed_at"):
+            return self._build_detail(ctx, row)
+
+        now_iso = datetime.now(UTC).isoformat()
+        updated = (
+            self._client.table("complaints")
+            .update({"resident_confirmed_at": now_iso, "updated_at": now_iso})
+            .eq("id", str(complaint_id))
+            .execute()
+            .data[0]
+        )
+        note = (remarks or "").strip() or "Resident confirmed the repair"
+        self._client.table("status_history").insert(
+            {
+                "complaint_id": str(complaint_id),
+                "old_status": ComplaintStatus.COMPLETED.value,
+                "new_status": ComplaintStatus.COMPLETED.value,
+                "actor_id": str(ctx.user_id),
+                "actor_role": ctx.role.value,
+                "remarks": note,
+            }
+        ).execute()
+
+        if row.get("assigned_provider_id"):
+            self._client.table("notifications").insert(
+                {
+                    "recipient_id": row["assigned_provider_id"],
+                    "apartment_id": str(ctx.apartment_id),
+                    "complaint_id": str(complaint_id),
+                    "event_type": "complaint_confirmed",
+                    "title": "Resolution Confirmed",
+                    "message": f"{ctx.full_name} confirmed your work on {row['complaint_code']}.",
+                }
+            ).execute()
+        return self._build_detail(ctx, updated)
+
+    def reopen_complaint(
+        self, ctx: AuthProfileContext, complaint_id: UUID, reason: str, reassign: bool
+    ) -> ComplaintDetailResponse:
+        row = _single_or_none(self._client.table("complaints").select("*").eq("id", str(complaint_id)))
+        if not row:
+            raise NotFoundError("Complaint not found")
+        if UUID(row["apartment_id"]) != ctx.apartment_id or row["resident_id"] != str(ctx.user_id):
+            raise ForbiddenError("Only the submitting resident can reopen this complaint")
+        if row["status"] != ComplaintStatus.COMPLETED.value:
+            raise ConflictError("Only completed complaints can be reopened")
+
+        now_iso = datetime.now(UTC).isoformat()
+        next_reopen_count = int(row.get("reopen_count") or 0) + 1
+        target_pending = reassign or not row.get("assigned_provider_id")
+        new_status = ComplaintStatus.PENDING.value if target_pending else ComplaintStatus.IN_PROGRESS.value
+
+        update_payload: dict[str, Any] = {
+            "status": new_status,
+            "completed_at": None,
+            "resident_confirmed_at": None,
+            "reopen_count": next_reopen_count,
+            "last_reopened_at": now_iso,
+            "updated_at": now_iso,
+        }
+        if target_pending:
+            update_payload.update(
+                {
+                    "assigned_provider_id": None,
+                    "accepted_at": None,
+                    "started_at": None,
+                    "completion_notes": None,
+                    "escalated_at": None,
+                }
+            )
+
+        updated = (
+            self._client.table("complaints")
+            .update(update_payload)
+            .eq("id", str(complaint_id))
+            .execute()
+            .data[0]
+        )
+        self._client.table("status_history").insert(
+            {
+                "complaint_id": str(complaint_id),
+                "old_status": ComplaintStatus.COMPLETED.value,
+                "new_status": new_status,
+                "actor_id": str(ctx.user_id),
+                "actor_role": ctx.role.value,
+                "remarks": f"Reopened: {reason.strip()}",
+            }
+        ).execute()
+
+        # Notify assigned provider (if kept) and apartment admins
+        recipients: set[str] = set()
+        if not target_pending and row.get("assigned_provider_id"):
+            recipients.add(row["assigned_provider_id"])
+        admins = (
+            self._client.table("profiles")
+            .select("id")
+            .eq("apartment_id", str(ctx.apartment_id))
+            .eq("role", AppRole.ADMIN.value)
+            .eq("is_active", True)
+            .execute()
+            .data
+            or []
+        )
+        for adm in admins:
+            recipients.add(adm["id"])
+        if recipients:
+            self._client.table("notifications").insert(
+                [
+                    {
+                        "recipient_id": rid,
+                        "apartment_id": str(ctx.apartment_id),
+                        "complaint_id": str(complaint_id),
+                        "event_type": "complaint_reopened",
+                        "title": "Complaint Reopened by Resident",
+                        "message": f"{row['complaint_code']} ({row['title']}) was reopened: {reason.strip()}",
+                    }
+                    for rid in recipients
+                ]
+            ).execute()
+        if target_pending:
+            try:
+                self._notify_eligible_providers_for_complaint(updated)
+            except Exception:
+                pass
+        return self._build_detail(ctx, updated)
 
     def list_provider_available(
         self,
@@ -651,7 +1035,7 @@ class SupabaseDataStore:
         res = query.range(offset, offset + page_size - 1).execute()
         rows = res.data or []
         total = res.count if res.count is not None else len(rows)
-        return self._hydrate_complaints(rows, include_resident_pii=True), total
+        return self._hydrate_complaints(rows, include_resident_pii=True, current_user_id=ctx.user_id), total
 
     def _assert_can_view(self, ctx: AuthProfileContext, row: dict[str, Any]) -> None:
         if UUID(row["apartment_id"]) != ctx.apartment_id:
@@ -659,7 +1043,8 @@ class SupabaseDataStore:
 
         if ctx.role == AppRole.ADMIN:
             return
-        if ctx.role == AppRole.RESIDENT and UUID(row["resident_id"]) == ctx.user_id:
+        if ctx.role == AppRole.RESIDENT:
+            # Verified residents can inspect any shared complaint in their own apartment
             return
         if ctx.role == AppRole.SERVICE_PROVIDER:
             if row.get("assigned_provider_id") == str(ctx.user_id):
@@ -850,10 +1235,14 @@ class SupabaseDataStore:
         return items, total
 
     def get_admin_dashboard(self, ctx: AuthProfileContext) -> AdminDashboardMetrics:
+        try:
+            self.run_automation_cycle(apartment_id=ctx.apartment_id)
+        except Exception:
+            pass
         apt_id = str(ctx.apartment_id)
         complaints = (
             self._client.table("complaints")
-            .select("status, category_id, created_at, completed_at")
+            .select("status, category_id, escalated_at, created_at, completed_at")
             .eq("apartment_id", apt_id)
             .execute()
             .data
@@ -865,10 +1254,13 @@ class SupabaseDataStore:
         status_counts: dict[ComplaintStatus, int] = {s: 0 for s in ComplaintStatus}
         cat_counts: dict[str, int] = {}
         resolution_hours: list[float] = []
+        escalated_count = 0
 
         for c in complaints:
             st = ComplaintStatus(c["status"])
             status_counts[st] += 1
+            if st == ComplaintStatus.PENDING and c.get("escalated_at"):
+                escalated_count += 1
             cid = c["category_id"]
             cat_counts[cid] = cat_counts.get(cid, 0) + 1
             if c.get("completed_at") and c.get("created_at"):
@@ -902,6 +1294,7 @@ class SupabaseDataStore:
             accepted_count=status_counts[ComplaintStatus.ACCEPTED],
             in_progress_count=status_counts[ComplaintStatus.IN_PROGRESS],
             completed_count=status_counts[ComplaintStatus.COMPLETED],
+            escalated_count=escalated_count,
             avg_resolution_hours=avg_hours,
             verified_residents_count=verified_res,
             approved_providers_count=approved_prov,
@@ -927,6 +1320,10 @@ class SupabaseDataStore:
         page: int,
         page_size: int,
     ) -> tuple[list[ComplaintSummary], int]:
+        try:
+            self.run_automation_cycle(apartment_id=ctx.apartment_id)
+        except Exception:
+            pass
         offset = (page - 1) * page_size
         query = (
             self._client.table("complaints")
@@ -947,7 +1344,7 @@ class SupabaseDataStore:
         res = query.range(offset, offset + page_size - 1).execute()
         rows = res.data or []
         total = res.count if res.count is not None else len(rows)
-        return self._hydrate_complaints(rows, include_resident_pii=True), total
+        return self._hydrate_complaints(rows, include_resident_pii=True, current_user_id=ctx.user_id), total
 
     def list_admin_residents(
         self, ctx: AuthProfileContext, page: int, page_size: int
@@ -1621,3 +2018,576 @@ class SupabaseDataStore:
         rows = res.data or []
         total = res.count if res.count is not None else len(rows)
         return self._hydrate_feedback_rows(rows), total
+
+    def register_push_token(
+        self, ctx: AuthProfileContext, payload: PushTokenRegisterRequest
+    ) -> PushTokenItem:
+        now_iso = datetime.now(UTC).isoformat()
+        existing = _single_or_none(
+            self._client.table("device_push_tokens")
+            .select("*")
+            .eq("user_id", str(ctx.user_id))
+            .eq("token", payload.token.strip())
+        )
+        if existing:
+            row = (
+                self._client.table("device_push_tokens")
+                .update(
+                    {
+                        "platform": payload.platform.strip() or "android",
+                        "device_label": payload.device_label.strip(),
+                        "is_active": True,
+                        "updated_at": now_iso,
+                    }
+                )
+                .eq("id", existing["id"])
+                .execute()
+                .data[0]
+            )
+        else:
+            row = (
+                self._client.table("device_push_tokens")
+                .insert(
+                    {
+                        "user_id": str(ctx.user_id),
+                        "apartment_id": str(ctx.apartment_id),
+                        "token": payload.token.strip(),
+                        "platform": payload.platform.strip() or "android",
+                        "device_label": payload.device_label.strip(),
+                        "is_active": True,
+                        "created_at": now_iso,
+                        "updated_at": now_iso,
+                    }
+                )
+                .execute()
+                .data[0]
+            )
+        return PushTokenItem(**row)
+
+    def _build_activity_entries(self, hist_rows: list[dict[str, Any]]) -> list[ActivityTimelineEntry]:
+        if not hist_rows:
+            return []
+        complaint_ids = list({h["complaint_id"] for h in hist_rows})
+        actor_ids = list({h["actor_id"] for h in hist_rows})
+
+        c_rows = (
+            self._client.table("complaints")
+            .select("id, complaint_code, title")
+            .in_("id", complaint_ids)
+            .execute()
+            .data
+            or []
+        )
+        c_map = {c["id"]: c for c in c_rows}
+
+        a_rows = (
+            self._client.table("profiles").select("id, full_name").in_("id", actor_ids).execute().data or []
+        )
+        a_map = {a["id"]: a["full_name"] for a in a_rows}
+
+        entries: list[ActivityTimelineEntry] = []
+        for h in hist_rows:
+            comp = c_map.get(h["complaint_id"], {})
+            entries.append(
+                ActivityTimelineEntry(
+                    id=UUID(h["id"]),
+                    complaint_id=UUID(h["complaint_id"]),
+                    complaint_code=comp.get("complaint_code", "CS-0000"),
+                    complaint_title=comp.get("title", "Maintenance Request"),
+                    old_status=ComplaintStatus(h["old_status"]) if h.get("old_status") else None,
+                    new_status=ComplaintStatus(h["new_status"]),
+                    actor_id=UUID(h["actor_id"]),
+                    actor_name=a_map.get(h["actor_id"], "System"),
+                    actor_role=AppRole(h["actor_role"]),
+                    remarks=h.get("remarks"),
+                    created_at=h["created_at"],
+                )
+            )
+        return entries
+
+    def get_resident_preview(
+        self, ctx: AuthProfileContext, resident_user_id: UUID
+    ) -> ResidentPreviewResponse:
+        items, _ = self.list_admin_residents(ctx, page=1, page_size=100)
+        resident = next((r for r in items if r.user_id == resident_user_id), None)
+        if not resident:
+            raise NotFoundError("Resident not found in your apartment")
+
+        submitted_rows = (
+            self._client.table("complaints")
+            .select("*")
+            .eq("apartment_id", str(ctx.apartment_id))
+            .eq("resident_id", str(resident_user_id))
+            .order("created_at", desc=True)
+            .execute()
+            .data
+            or []
+        )
+        complaints_submitted = self._hydrate_complaints(
+            submitted_rows, include_resident_pii=True, current_user_id=ctx.user_id
+        )
+
+        me_too_complaints: list[ComplaintSummary] = []
+        try:
+            me_too_rows = (
+                self._client.table("complaint_me_too")
+                .select("complaint_id")
+                .eq("user_id", str(resident_user_id))
+                .execute()
+                .data
+                or []
+            )
+            mt_ids = [m["complaint_id"] for m in me_too_rows]
+            if mt_ids:
+                mt_comp_rows = (
+                    self._client.table("complaints")
+                    .select("*")
+                    .in_("id", mt_ids)
+                    .eq("apartment_id", str(ctx.apartment_id))
+                    .order("created_at", desc=True)
+                    .execute()
+                    .data
+                    or []
+                )
+                me_too_complaints = self._hydrate_complaints(
+                    mt_comp_rows, include_resident_pii=True, current_user_id=ctx.user_id
+                )
+        except Exception:
+            me_too_complaints = []
+
+        feedback_given: list[ComplaintFeedbackItem] = []
+        try:
+            fb_rows = (
+                self._client.table("complaint_feedback")
+                .select("*")
+                .eq("resident_id", str(resident_user_id))
+                .order("created_at", desc=True)
+                .execute()
+                .data
+                or []
+            )
+            feedback_given = self._hydrate_feedback_rows(fb_rows)
+        except Exception:
+            feedback_given = []
+
+        submitted_ids = [r["id"] for r in submitted_rows]
+        hist_rows: list[dict[str, Any]] = []
+        if submitted_ids:
+            hist_rows = (
+                self._client.table("status_history")
+                .select("*")
+                .in_("complaint_id", submitted_ids)
+                .order("created_at", desc=True)
+                .limit(50)
+                .execute()
+                .data
+                or []
+            )
+        recent_activity = self._build_activity_entries(hist_rows)
+
+        stats = ResidentActivityStats(
+            total_submitted=len(complaints_submitted),
+            pending_count=sum(1 for c in complaints_submitted if c.status == ComplaintStatus.PENDING),
+            active_count=sum(
+                1
+                for c in complaints_submitted
+                if c.status in (ComplaintStatus.ACCEPTED, ComplaintStatus.IN_PROGRESS)
+            ),
+            completed_count=sum(1 for c in complaints_submitted if c.status == ComplaintStatus.COMPLETED),
+            confirmed_count=sum(1 for c in complaints_submitted if c.resident_confirmed_at is not None),
+            reopened_count=sum(c.reopen_count for c in complaints_submitted),
+            me_too_count=len(me_too_complaints),
+            feedback_count=len(feedback_given),
+        )
+        return ResidentPreviewResponse(
+            resident=resident,
+            stats=stats,
+            complaints_submitted=complaints_submitted,
+            me_too_complaints=me_too_complaints,
+            feedback_given=feedback_given,
+            recent_activity=recent_activity,
+        )
+
+    def get_provider_preview(
+        self, ctx: AuthProfileContext, provider_user_id: UUID
+    ) -> ProviderPreviewResponse:
+        items, _ = self.list_admin_providers(ctx, page=1, page_size=100)
+        provider = next((p for p in items if p.user_id == provider_user_id), None)
+        if not provider:
+            raise NotFoundError("Service provider not found in your apartment")
+
+        job_rows = (
+            self._client.table("complaints")
+            .select("*")
+            .eq("apartment_id", str(ctx.apartment_id))
+            .eq("assigned_provider_id", str(provider_user_id))
+            .order("updated_at", desc=True)
+            .execute()
+            .data
+            or []
+        )
+        assigned_jobs = self._hydrate_complaints(
+            job_rows, include_resident_pii=True, current_user_id=ctx.user_id
+        )
+
+        feedback_received: list[ComplaintFeedbackItem] = []
+        try:
+            fb_rows = (
+                self._client.table("complaint_feedback")
+                .select("*")
+                .eq("provider_id", str(provider_user_id))
+                .order("created_at", desc=True)
+                .execute()
+                .data
+                or []
+            )
+            feedback_received = self._hydrate_feedback_rows(fb_rows)
+        except Exception:
+            feedback_received = []
+
+        hist_rows = (
+            self._client.table("status_history")
+            .select("*")
+            .eq("actor_id", str(provider_user_id))
+            .order("created_at", desc=True)
+            .limit(50)
+            .execute()
+            .data
+            or []
+        )
+        recent_activity = self._build_activity_entries(hist_rows)
+
+        resolution_hours: list[float] = []
+        for j in job_rows:
+            if j.get("completed_at") and j.get("accepted_at"):
+                start_dt = datetime.fromisoformat(j["accepted_at"].replace("Z", "+00:00"))
+                end_dt = datetime.fromisoformat(j["completed_at"].replace("Z", "+00:00"))
+                resolution_hours.append(max(0.0, (end_dt - start_dt).total_seconds() / 3600.0))
+
+        stats = ProviderActivityStats(
+            total_assigned=len(assigned_jobs),
+            active_count=sum(
+                1
+                for c in assigned_jobs
+                if c.status in (ComplaintStatus.ACCEPTED, ComplaintStatus.IN_PROGRESS)
+            ),
+            completed_count=sum(1 for c in assigned_jobs if c.status == ComplaintStatus.COMPLETED),
+            confirmed_count=sum(1 for c in assigned_jobs if c.resident_confirmed_at is not None),
+            reopened_count=sum(c.reopen_count for c in assigned_jobs),
+            avg_resolution_hours=(
+                round(sum(resolution_hours) / len(resolution_hours), 2) if resolution_hours else None
+            ),
+            average_rating=provider.average_rating,
+            rating_count=provider.rating_count,
+        )
+        return ProviderPreviewResponse(
+            provider=provider,
+            stats=stats,
+            assigned_jobs=assigned_jobs,
+            feedback_received=feedback_received,
+            recent_activity=recent_activity,
+        )
+
+    def _hydrate_schedules(self, rows: list[dict[str, Any]]) -> list[PreventiveScheduleItem]:
+        if not rows:
+            return []
+        cats = self.list_categories(include_inactive=True)
+        cat_map = {str(c.id): c.name for c in cats}
+        return [
+            PreventiveScheduleItem(
+                id=UUID(r["id"]),
+                apartment_id=UUID(r["apartment_id"]),
+                category_id=UUID(r["category_id"]),
+                category_name=cat_map.get(r["category_id"], "Maintenance"),
+                title=r["title"],
+                description=r["description"],
+                location_label=r["location_label"],
+                priority=ComplaintPriority(r["priority"]),
+                frequency=RecurrenceFrequency(r["frequency"]),
+                interval_days=int(r["interval_days"]),
+                next_run_at=r["next_run_at"],
+                last_run_at=r.get("last_run_at"),
+                is_active=bool(r["is_active"]),
+                created_by=UUID(r["created_by"]),
+                created_at=r["created_at"],
+            )
+            for r in rows
+        ]
+
+    def list_maintenance_schedules(
+        self, ctx: AuthProfileContext, include_inactive: bool = False
+    ) -> list[PreventiveScheduleItem]:
+        try:
+            query = (
+                self._client.table("preventive_schedules")
+                .select("*")
+                .eq("apartment_id", str(ctx.apartment_id))
+                .order("next_run_at")
+            )
+            if not include_inactive:
+                query = query.eq("is_active", True)
+            rows = query.execute().data or []
+        except Exception:
+            rows = []
+        return self._hydrate_schedules(rows)
+
+    def create_maintenance_schedule(
+        self, ctx: AuthProfileContext, payload: PreventiveScheduleCreateRequest
+    ) -> PreventiveScheduleItem:
+        cat = _single_or_none(
+            self._client.table("categories").select("id, is_active").eq("id", str(payload.category_id))
+        )
+        if not cat or not cat["is_active"]:
+            raise ValidationAppError("Selected maintenance category is invalid or inactive")
+
+        days_map = {
+            RecurrenceFrequency.WEEKLY: 7,
+            RecurrenceFrequency.MONTHLY: 30,
+            RecurrenceFrequency.QUARTERLY: 90,
+            RecurrenceFrequency.YEARLY: 365,
+            RecurrenceFrequency.CUSTOM: payload.interval_days,
+        }
+        interval_days = days_map[payload.frequency]
+        row = (
+            self._client.table("preventive_schedules")
+            .insert(
+                {
+                    "apartment_id": str(ctx.apartment_id),
+                    "category_id": str(payload.category_id),
+                    "title": payload.title.strip(),
+                    "description": payload.description.strip(),
+                    "location_label": payload.location_label.strip(),
+                    "priority": payload.priority.value,
+                    "frequency": payload.frequency.value,
+                    "interval_days": interval_days,
+                    "next_run_at": payload.next_run_at.astimezone(UTC).isoformat(),
+                    "is_active": payload.is_active,
+                    "created_by": str(ctx.user_id),
+                }
+            )
+            .execute()
+            .data[0]
+        )
+        return self._hydrate_schedules([row])[0]
+
+    def update_maintenance_schedule(
+        self, ctx: AuthProfileContext, schedule_id: UUID, payload: PreventiveScheduleUpdateRequest
+    ) -> PreventiveScheduleItem:
+        existing = _single_or_none(
+            self._client.table("preventive_schedules")
+            .select("*")
+            .eq("id", str(schedule_id))
+            .eq("apartment_id", str(ctx.apartment_id))
+        )
+        if not existing:
+            raise NotFoundError("Preventive maintenance schedule not found")
+
+        updates: dict[str, Any] = {}
+        if payload.title is not None:
+            updates["title"] = payload.title.strip()
+        if payload.description is not None:
+            updates["description"] = payload.description.strip()
+        if payload.location_label is not None:
+            updates["location_label"] = payload.location_label.strip()
+        if payload.priority is not None:
+            updates["priority"] = payload.priority.value
+        if payload.frequency is not None:
+            updates["frequency"] = payload.frequency.value
+            if payload.interval_days is None:
+                updates["interval_days"] = {
+                    RecurrenceFrequency.WEEKLY: 7,
+                    RecurrenceFrequency.MONTHLY: 30,
+                    RecurrenceFrequency.QUARTERLY: 90,
+                    RecurrenceFrequency.YEARLY: 365,
+                    RecurrenceFrequency.CUSTOM: existing["interval_days"],
+                }[payload.frequency]
+        if payload.interval_days is not None:
+            updates["interval_days"] = payload.interval_days
+        if payload.next_run_at is not None:
+            updates["next_run_at"] = payload.next_run_at.astimezone(UTC).isoformat()
+        if payload.is_active is not None:
+            updates["is_active"] = payload.is_active
+        if not updates:
+            raise ValidationAppError("No schedule fields provided for update")
+
+        updated = (
+            self._client.table("preventive_schedules")
+            .update(updates)
+            .eq("id", str(schedule_id))
+            .execute()
+            .data[0]
+        )
+        return self._hydrate_schedules([updated])[0]
+
+    def delete_maintenance_schedule(self, ctx: AuthProfileContext, schedule_id: UUID) -> None:
+        existing = _single_or_none(
+            self._client.table("preventive_schedules")
+            .select("id")
+            .eq("id", str(schedule_id))
+            .eq("apartment_id", str(ctx.apartment_id))
+        )
+        if not existing:
+            raise NotFoundError("Preventive maintenance schedule not found")
+        self._client.table("preventive_schedules").delete().eq("id", str(schedule_id)).execute()
+
+    @staticmethod
+    def _advance_next_run(current_next: datetime, interval_days: int, now: datetime) -> datetime:
+        step = timedelta(days=max(1, interval_days))
+        nxt = current_next + step
+        while nxt <= now:
+            nxt += step
+        return nxt
+
+    def run_automation_cycle(self, apartment_id: UUID | None = None) -> MaintenanceRunResult:
+        now = datetime.now(UTC)
+        now_iso = now.isoformat()
+        created_count = 0
+        advanced_count = 0
+        escalated_count = 0
+
+        # 1) Preventive maintenance automatic tasks
+        try:
+            sched_query = (
+                self._client.table("preventive_schedules")
+                .select("*")
+                .eq("is_active", True)
+                .lte("next_run_at", now_iso)
+            )
+            if apartment_id:
+                sched_query = sched_query.eq("apartment_id", str(apartment_id))
+            due_schedules = sched_query.execute().data or []
+        except Exception:
+            due_schedules = []
+
+        for sched in due_schedules:
+            try:
+                cur_next = datetime.fromisoformat(sched["next_run_at"].replace("Z", "+00:00"))
+                next_run = self._advance_next_run(cur_next, int(sched["interval_days"]), now)
+                # Optimistic advance lock on next_run_at
+                adv_res = (
+                    self._client.table("preventive_schedules")
+                    .update({"last_run_at": now_iso, "next_run_at": next_run.isoformat()})
+                    .eq("id", sched["id"])
+                    .eq("next_run_at", sched["next_run_at"])
+                    .execute()
+                )
+                if not adv_res.data:
+                    continue
+                advanced_count += 1
+
+                code = f"PM-{now.year}-{uuid4().hex[:5].upper()}"
+                comp_row = (
+                    self._client.table("complaints")
+                    .insert(
+                        {
+                            "complaint_code": code,
+                            "apartment_id": sched["apartment_id"],
+                            "unit_id": None,
+                            "resident_id": sched["created_by"],
+                            "category_id": sched["category_id"],
+                            "title": f"[Scheduled] {sched['title']}",
+                            "description": sched["description"],
+                            "location_label": sched["location_label"],
+                            "priority": sched["priority"],
+                            "status": ComplaintStatus.PENDING.value,
+                            "is_preventive": True,
+                            "schedule_id": sched["id"],
+                            "created_at": now_iso,
+                            "updated_at": now_iso,
+                        }
+                    )
+                    .execute()
+                    .data[0]
+                )
+                created_count += 1
+                self._client.table("status_history").insert(
+                    {
+                        "complaint_id": comp_row["id"],
+                        "old_status": None,
+                        "new_status": ComplaintStatus.PENDING.value,
+                        "actor_id": sched["created_by"],
+                        "actor_role": AppRole.ADMIN.value,
+                        "remarks": f"Automatic preventive maintenance task ({sched['frequency']})",
+                    }
+                ).execute()
+                self._notify_eligible_providers_for_complaint(comp_row)
+            except Exception:
+                continue
+
+        # 2) Escalation timers for unaccepted pending complaints
+        thresholds = {
+            ComplaintPriority.URGENT.value: self._settings.urgent_escalation_minutes,
+            ComplaintPriority.HIGH.value: self._settings.high_escalation_minutes,
+            ComplaintPriority.MEDIUM.value: self._settings.medium_escalation_minutes,
+        }
+        try:
+            pend_query = (
+                self._client.table("complaints")
+                .select("*")
+                .eq("status", ComplaintStatus.PENDING.value)
+                .is_("assigned_provider_id", "null")
+                .is_("escalated_at", "null")
+                .in_("priority", list(thresholds.keys()))
+            )
+            if apartment_id:
+                pend_query = pend_query.eq("apartment_id", str(apartment_id))
+            pending_rows = pend_query.execute().data or []
+        except Exception:
+            pending_rows = []
+
+        for c in pending_rows:
+            try:
+                created_dt = datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
+                limit_mins = thresholds[c["priority"]]
+                if (now - created_dt) < timedelta(minutes=limit_mins):
+                    continue
+                esc_res = (
+                    self._client.table("complaints")
+                    .update({"escalated_at": now_iso, "updated_at": now_iso})
+                    .eq("id", c["id"])
+                    .is_("escalated_at", "null")
+                    .eq("status", ComplaintStatus.PENDING.value)
+                    .execute()
+                )
+                if not esc_res.data:
+                    continue
+                escalated_count += 1
+
+                admins = (
+                    self._client.table("profiles")
+                    .select("id")
+                    .eq("apartment_id", c["apartment_id"])
+                    .eq("role", AppRole.ADMIN.value)
+                    .eq("is_active", True)
+                    .execute()
+                    .data
+                    or []
+                )
+                if not admins:
+                    continue
+                wait_label = f"{limit_mins // 60}h" if limit_mins >= 60 else f"{limit_mins}m"
+                title = f"Escalation Alert: {c['priority'].upper()} Pending"
+                msg = (
+                    f"{c['complaint_code']} ({c['title']}) has not been accepted within {wait_label}."
+                )
+                self._client.table("notifications").insert(
+                    [
+                        {
+                            "recipient_id": a["id"],
+                            "apartment_id": c["apartment_id"],
+                            "complaint_id": c["id"],
+                            "event_type": "complaint_escalated",
+                            "title": title,
+                            "message": msg,
+                        }
+                        for a in admins
+                    ]
+                ).execute()
+            except Exception:
+                continue
+
+        return MaintenanceRunResult(
+            created_complaints=created_count,
+            schedules_advanced=advanced_count,
+            escalated_complaints=escalated_count,
+        )

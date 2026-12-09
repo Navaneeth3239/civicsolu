@@ -5,10 +5,12 @@ import { RatingStars } from '@shared/components/RatingStars';
 import { EmptyState, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
 import { ComplaintCard } from '../../components/ComplaintCard';
+import { useI18n } from '../../contexts/I18nContext';
 import { mobileApi } from '../../lib/api';
 
 export const ProviderTasksPage: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
   const navigate = useNavigate();
+  const { t } = useI18n();
   const [tab, setTab] = useState<'active' | 'completed'>('active');
 
   const tasksQuery = useQuery({
@@ -30,7 +32,7 @@ export const ProviderTasksPage: React.FC<{ unreadCount: number }> = ({ unreadCou
   );
 
   return (
-    <MobileLayout title="My Assigned Tasks" unreadCount={unreadCount}>
+    <MobileLayout title={t('myAssignedTasksTitle')} unreadCount={unreadCount}>
       <div className="grid grid-cols-2 gap-2 bg-slate-200/70 p-1 rounded-[12px]" role="tablist">
         <button
           type="button"
@@ -41,7 +43,7 @@ export const ProviderTasksPage: React.FC<{ unreadCount: number }> = ({ unreadCou
             tab === 'active' ? 'bg-white text-[#14243A] shadow-sm' : 'text-slate-600'
           }`}
         >
-          Active ({items.filter((i) => i.status !== 'completed').length})
+          {t('activeLabel')} ({items.filter((i) => i.status !== 'completed').length})
         </button>
         <button
           type="button"
@@ -52,7 +54,7 @@ export const ProviderTasksPage: React.FC<{ unreadCount: number }> = ({ unreadCou
             tab === 'completed' ? 'bg-white text-[#14243A] shadow-sm' : 'text-slate-600'
           }`}
         >
-          Completed ({items.filter((i) => i.status === 'completed').length})
+          {t('completedLabel')} ({items.filter((i) => i.status === 'completed').length})
         </button>
       </div>
 

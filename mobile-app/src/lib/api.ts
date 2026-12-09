@@ -10,10 +10,13 @@ import type {
   ComplaintStatus,
   ComplaintSummary,
   MeResponse,
+  MeTooResponse,
   NotificationItem,
   PaginatedResponse,
+  PreventiveScheduleItem,
   ProviderSignupPayload,
   ProviderSignupResponse,
+  PushTokenItem,
 } from '@shared/types/api';
 import { supabase } from './supabase';
 
@@ -130,6 +133,36 @@ export const mobileApi = {
     return request<PaginatedResponse<ComplaintSummary>>(`/complaints/me${suffix}`);
   },
 
+  getApartmentComplaints: (params?: {
+    status?: ComplaintStatus;
+    categoryId?: string;
+    search?: string;
+    page?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.status) qs.set('status', params.status);
+    if (params?.categoryId) qs.set('category_id', params.categoryId);
+    if (params?.search) qs.set('search', params.search);
+    if (params?.page) qs.set('page', String(params.page));
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return request<PaginatedResponse<ComplaintSummary>>(`/complaints/apartment${suffix}`);
+  },
+
+  toggleMeToo: (id: string) =>
+    request<MeTooResponse>(`/complaints/${id}/me-too`, { method: 'POST' }),
+
+  confirmComplaint: (id: string, remarks?: string) =>
+    request<ComplaintDetail>(`/complaints/${id}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify({ remarks: remarks || null }),
+    }),
+
+  reopenComplaint: (id: string, reason: string, reassign = false) =>
+    request<ComplaintDetail>(`/complaints/${id}/reopen`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, reassign }),
+    }),
+
   getComplaintDetail: (id: string) => request<ComplaintDetail>(`/complaints/${id}`),
 
   uploadAttachment: (complaintId: string, file: File, attachmentType: AttachmentType) => {
@@ -179,4 +212,10 @@ export const mobileApi = {
   markNotificationRead: (id: string) =>
     request<NotificationItem>(`/notifications/${id}/read`, { method: 'PATCH' }),
   getAnnouncements: () => request<PaginatedResponse<AnnouncementItem>>('/announcements'),
+  getMaintenanceSchedules: () => request<PreventiveScheduleItem[]>('/maintenance/schedules'),
+  registerPushToken: (payload: { token: string; platform: string; device_label: string }) =>
+    request<PushTokenItem>('/me/push-tokens', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

@@ -5,10 +5,12 @@ import { Bell, Check } from 'lucide-react';
 import { EmptyState, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
 import { useAuth } from '../../contexts/AuthContext';
+import { useI18n } from '../../contexts/I18nContext';
 import { mobileApi } from '../../lib/api';
 
 export const NotificationsPage: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
   const { user } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -34,14 +36,14 @@ export const NotificationsPage: React.FC<{ unreadCount: number }> = ({ unreadCou
   };
 
   return (
-    <MobileLayout title="Notifications" unreadCount={unreadCount}>
+    <MobileLayout title={t('notificationsTitle')} unreadCount={unreadCount}>
       {query.isLoading ? (
         <SkeletonCard count={3} />
       ) : query.isError ? (
         <ErrorState message={query.error.message} onRetry={() => query.refetch()} />
       ) : !query.data?.items.length ? (
         <EmptyState
-          title="All caught up"
+          title={t('allCaughtUp')}
           description="Updates when requests are accepted, started, or completed will appear here."
         />
       ) : (

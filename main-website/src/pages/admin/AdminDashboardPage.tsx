@@ -90,6 +90,24 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </section>
 
+          {(m.escalated_count ?? 0) > 0 && (
+            <div className="bg-red-50 border border-red-200 rounded-[12px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-sm text-red-900">
+                <ShieldAlert className="w-5 h-5 text-red-600 shrink-0" aria-hidden />
+                <span>
+                  <strong>{m.escalated_count}</strong> escalated complaint(s) exceeded SLA acceptance
+                  timers (Urgent 30m, High 2h, Medium 24h).
+                </span>
+              </div>
+              <Link
+                to="/admin/complaints?status=pending"
+                className="text-xs font-semibold text-red-700 hover:underline"
+              >
+                Inspect Pending Queue
+              </Link>
+            </div>
+          )}
+
           {m.pending_approvals_count > 0 && (
             <div className="bg-amber-50 border border-amber-200 rounded-[12px] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-sm text-amber-900">

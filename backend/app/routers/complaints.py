@@ -16,12 +16,15 @@ from app.schemas.common import AttachmentType, ComplaintStatus, PaginatedRespons
 from app.schemas.complaints import (
     AttachmentItem,
     ComplaintCompleteRequest,
+    ComplaintConfirmRequest,
     ComplaintCreateRequest,
     ComplaintDetailResponse,
     ComplaintFeedbackCreateRequest,
     ComplaintFeedbackItem,
+    ComplaintReopenRequest,
     ComplaintSummary,
     ComplaintTransitionRequest,
+    MeTooResponse,
 )
 
 router = APIRouter(prefix="/complaints", tags=["complaints"])
@@ -58,6 +61,33 @@ def list_my_complaints(
     items, total = store.list_resident_complaints(
         ctx=ctx,
         status_filter=status_filter,
+        search=search,
+        page=page,
+        page_size=page_size,
+    )
+    return PaginatedResponse(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        has_more=(page * page_size) < total,
+    )
+
+
+@router.get("/apartment", response_model=PaginatedResponse[ComplaintSummary])
+def list_apartment_complaints(
+    status_filter: ComplaintStatus | None = Query(default=None, alias="status"),
+    category_id: UUID | None = Query(default=None),
+    search: str | None = Query(default=None, max_length=80),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=100),
+    ctx: AuthProfileContext = Depends(require_verified_resident),
+    store: DataStore = Depends(get_store),
+) -> PaginatedResponse[ComplaintSummary]:
+    items, total = store.list_apartment_complaints(
+        ctx=ctx,
+        status_filter=status_filter,
+        category_id=category_id,
         search=search,
         page=page,
         page_size=page_size,
@@ -108,6 +138,36 @@ def complete_complaint(
     store: DataStore = Depends(get_store),
 ) -> ComplaintDetailResponse:
     return store.complete_complaint(ctx, complaint_id, completion_notes=payload.completion_notes)
+
+
+@router.post("/{complaint_id}/me-too", response_model=MeTooResponse)
+def toggle_complaint_me_too(
+    complaint_id: UUID,
+    ctx: AuthProfileContext = Depends(require_verified_resident),
+    store: DataStore = Depends(get_store),
+) -> MeTooResponse:
+    return store.toggle_me_too(ctx, complaint_id)
+
+
+@router.post("/{complaint_id}/confirm", response_model=ComplaintDetailResponse)
+def confirm_complaint_resolution(
+    complaint_id: UUID,
+    payload: ComplaintConfirmRequest | None = None,
+    ctx: AuthProfileContext = Depends(require_verified_resident),
+    store: DataStore = Depends(get_store),
+) -> ComplaintDetailResponse:
+    remarks = payload.remarks if payload else None
+    return store.confirm_complaint(ctx, complaint_id, remarks=remarks)
+
+
+@router.post("/{complaint_id}/reopen", response_model=ComplaintDetailResponse)
+def reopen_complaint(
+    complaint_id: UUID,
+    payload: ComplaintReopenRequest,
+    ctx: AuthProfileContext = Depends(require_verified_resident),
+    store: DataStore = Depends(get_store),
+) -> ComplaintDetailResponse:
+    return store.reopen_complaint(ctx, complaint_id, reason=payload.reason, reassign=payload.reassign)
 
 
 @router.post(

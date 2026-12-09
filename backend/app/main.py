@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 _BACKEND_DIR = str(Path(__file__).resolve().parent.parent)
@@ -16,6 +19,7 @@ from app.core.rate_limit import RateLimitMiddleware  # noqa: E402
 from app.core.security import JWTVerifier  # noqa: E402
 from app.core.store import DataStore, SupabaseDataStore  # noqa: E402
 from app.routers import admin, auth_public, complaints, health, me, provider  # noqa: E402
+from app.services.automation import run_automation_loop  # noqa: E402
 
 
 def create_app(
@@ -24,6 +28,17 @@ def create_app(
     jwt_verifier: JWTVerifier | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
+    resolved_store = store or SupabaseDataStore(cfg)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        task = asyncio.create_task(run_automation_loop(resolved_store, poll_seconds=cfg.automation_poll_seconds))
+        try:
+            yield
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
     app = FastAPI(
         title="CivicSolu API",
@@ -32,11 +47,12 @@ def create_app(
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
+        lifespan=lifespan,
     )
 
     app.state.settings = cfg
     app.state.jwt_verifier = jwt_verifier or JWTVerifier(cfg)
-    app.state.store = store or SupabaseDataStore(cfg)
+    app.state.store = resolved_store
 
     app.add_middleware(
         CORSMiddleware,

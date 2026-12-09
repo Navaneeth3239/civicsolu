@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
   Building2,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -24,6 +25,7 @@ import { adminApi } from '../lib/api';
 const NAV_ITEMS = [
   { to: '/admin/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
   { to: '/admin/complaints', label: 'Complaints', Icon: ClipboardList },
+  { to: '/admin/maintenance', label: 'Maintenance Calendar', Icon: Calendar },
   { to: '/admin/residents', label: 'Residents', Icon: Users },
   { to: '/admin/providers', label: 'Service Providers', Icon: Wrench },
   { to: '/admin/apartments', label: 'Units & Categories', Icon: Building2 },

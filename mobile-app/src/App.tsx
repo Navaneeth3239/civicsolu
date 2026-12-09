@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-quer
 import { CivicSoluLogo } from '@shared/components/CivicSoluLogo';
 import type { AppRole } from '@shared/types/api';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { I18nProvider } from './contexts/I18nContext';
+import { usePushNotifications } from './hooks/usePushNotifications';
 import { useRealtimeSync } from './hooks/useRealtimeSync';
 import { mobileApi } from './lib/api';
 import { RoleSelectPage } from './pages/auth/RoleSelectPage';
@@ -20,6 +22,7 @@ import { ProviderTasksPage } from './pages/provider/ProviderTasksPage';
 import { ProviderTaskDetailPage } from './pages/provider/ProviderTaskDetailPage';
 import { NotificationsPage } from './pages/shared/NotificationsPage';
 import { AnnouncementsPage } from './pages/shared/AnnouncementsPage';
+import { MaintenanceCalendarPage } from './pages/shared/MaintenanceCalendarPage';
 import { ProfilePage } from './pages/shared/ProfilePage';
 
 const queryClient = new QueryClient({
@@ -46,8 +49,11 @@ const AuthenticatedApp: React.FC = () => {
     queryKey: ['notifications', 'badge'],
     queryFn: () => mobileApi.getNotifications(),
     enabled: Boolean(user),
+    refetchInterval: 30_000,
   });
-  const unreadCount = (notifQuery.data?.items ?? []).filter((n) => !n.is_read).length;
+  const notifications = notifQuery.data?.items ?? [];
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+  const { permission: pushPermission, requestPushAccess } = usePushNotifications(user, notifications);
 
   if (loading) {
     return <SplashScreen />;
@@ -116,14 +122,32 @@ const AuthenticatedApp: React.FC = () => {
         element={requireRole('resident', <AnnouncementsPage unreadCount={unreadCount} />)}
       />
       <Route
+        path="/resident/calendar"
+        element={requireRole('resident', <MaintenanceCalendarPage unreadCount={unreadCount} />)}
+      />
+      <Route
         path="/resident/profile"
-        element={requireRole('resident', <ProfilePage unreadCount={unreadCount} />)}
+        element={requireRole(
+          'resident',
+          <ProfilePage
+            unreadCount={unreadCount}
+            pushPermission={pushPermission}
+            onEnablePush={requestPushAccess}
+          />,
+        )}
       />
 
       {/* Service Provider Role Routes */}
       <Route
         path="/provider/home"
-        element={requireRole('service_provider', <ProviderHomePage unreadCount={unreadCount} />)}
+        element={requireRole(
+          'service_provider',
+          <ProviderHomePage
+            unreadCount={unreadCount}
+            pushPermission={pushPermission}
+            onEnablePush={requestPushAccess}
+          />,
+        )}
       />
       <Route
         path="/provider/requests"
@@ -142,8 +166,19 @@ const AuthenticatedApp: React.FC = () => {
         element={requireRole('service_provider', <NotificationsPage unreadCount={unreadCount} />)}
       />
       <Route
+        path="/provider/calendar"
+        element={requireRole('service_provider', <MaintenanceCalendarPage unreadCount={unreadCount} />)}
+      />
+      <Route
         path="/provider/profile"
-        element={requireRole('service_provider', <ProfilePage unreadCount={unreadCount} />)}
+        element={requireRole(
+          'service_provider',
+          <ProfilePage
+            unreadCount={unreadCount}
+            pushPermission={pushPermission}
+            onEnablePush={requestPushAccess}
+          />,
+        )}
       />
 
       <Route path="*" element={<Navigate to={defaultRoute} replace />} />
@@ -152,13 +187,15 @@ const AuthenticatedApp: React.FC = () => {
 };
 
 export const App: React.FC = () => (
-  <QueryClientProvider client={queryClient}>
-    <AuthProvider>
-      <BrowserRouter>
-        <AuthenticatedApp />
-      </BrowserRouter>
-    </AuthProvider>
-  </QueryClientProvider>
+  <I18nProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <BrowserRouter>
+          <AuthenticatedApp />
+        </BrowserRouter>
+      </AuthProvider>
+    </QueryClientProvider>
+  </I18nProvider>
 );
 
 export default App;

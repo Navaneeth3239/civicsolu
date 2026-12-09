@@ -4,6 +4,7 @@ export type ProviderApprovalStatus = 'pending' | 'approved' | 'suspended';
 export type ComplaintPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type ComplaintStatus = 'pending' | 'accepted' | 'in_progress' | 'completed';
 export type AttachmentType = 'issue_photo' | 'completion_photo';
+export type RecurrenceFrequency = 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'custom';
 
 export interface ApiErrorEnvelope {
   error: {
@@ -115,6 +116,15 @@ export interface ComplaintSummary {
   assigned_provider_name?: string | null;
   resident_name?: string | null;
   unit_number?: string | null;
+  me_too_count?: number;
+  has_me_too?: boolean;
+  resident_confirmed_at?: string | null;
+  reopen_count?: number;
+  last_reopened_at?: string | null;
+  escalated_at?: string | null;
+  is_preventive?: boolean;
+  schedule_id?: string | null;
+  is_own_complaint?: boolean | null;
   created_at: string;
   accepted_at?: string | null;
   started_at?: string | null;
@@ -173,6 +183,7 @@ export interface AdminDashboardMetrics {
   accepted_count: number;
   in_progress_count: number;
   completed_count: number;
+  escalated_count?: number;
   avg_resolution_hours?: number | null;
   verified_residents_count: number;
   approved_providers_count: number;
@@ -238,4 +249,97 @@ export interface ProviderSignupResponse {
   full_name: string;
   approval_status: ProviderApprovalStatus;
   message: string;
+}
+
+export interface MeTooResponse {
+  complaint_id: string;
+  me_too_count: number;
+  has_me_too: boolean;
+}
+
+export interface ActivityTimelineEntry {
+  id: string;
+  complaint_id: string;
+  complaint_code: string;
+  complaint_title: string;
+  old_status?: ComplaintStatus | null;
+  new_status: ComplaintStatus;
+  actor_id: string;
+  actor_name: string;
+  actor_role: AppRole;
+  remarks?: string | null;
+  created_at: string;
+}
+
+export interface ResidentActivityStats {
+  total_submitted: number;
+  pending_count: number;
+  active_count: number;
+  completed_count: number;
+  confirmed_count: number;
+  reopened_count: number;
+  me_too_count: number;
+  feedback_count: number;
+}
+
+export interface ResidentPreviewResponse {
+  resident: ResidentAdminItem;
+  stats: ResidentActivityStats;
+  complaints_submitted: ComplaintSummary[];
+  me_too_complaints: ComplaintSummary[];
+  feedback_given: ComplaintFeedbackItem[];
+  recent_activity: ActivityTimelineEntry[];
+}
+
+export interface ProviderActivityStats {
+  total_assigned: number;
+  active_count: number;
+  completed_count: number;
+  confirmed_count: number;
+  reopened_count: number;
+  avg_resolution_hours?: number | null;
+  average_rating?: number | null;
+  rating_count: number;
+}
+
+export interface ProviderPreviewResponse {
+  provider: ProviderAdminItem;
+  stats: ProviderActivityStats;
+  assigned_jobs: ComplaintSummary[];
+  feedback_received: ComplaintFeedbackItem[];
+  recent_activity: ActivityTimelineEntry[];
+}
+
+export interface PreventiveScheduleItem {
+  id: string;
+  apartment_id: string;
+  category_id: string;
+  category_name: string;
+  title: string;
+  description: string;
+  location_label: string;
+  priority: ComplaintPriority;
+  frequency: RecurrenceFrequency;
+  interval_days: number;
+  next_run_at: string;
+  last_run_at?: string | null;
+  is_active: boolean;
+  created_by: string;
+  created_at: string;
+}
+
+export interface MaintenanceRunResult {
+  created_complaints: number;
+  schedules_advanced: number;
+  escalated_complaints: number;
+}
+
+export interface PushTokenItem {
+  id: string;
+  user_id: string;
+  platform: string;
+  device_label: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
 }

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">CivicSolu</string>
+    <string name="title_activity_main">CivicSolu</string>
+    <string name="package_name">com.civicsolu.mobile</string>
+    <string name="custom_url_scheme">com.civicsolu.mobile</string>
+</resources>

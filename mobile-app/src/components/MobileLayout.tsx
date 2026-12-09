@@ -12,6 +12,7 @@ import {
 import { CivicSoluLogo } from '@shared/components/CivicSoluLogo';
 import { OfflineBanner } from '@shared/components/StateViews';
 import { useAuth } from '../contexts/AuthContext';
+import { useI18n } from '../contexts/I18nContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 interface NavItem {
@@ -27,22 +28,23 @@ export const MobileLayout: React.FC<{
   children: React.ReactNode;
 }> = ({ title, unreadCount = 0, children }) => {
   const { user } = useAuth();
+  const { t } = useI18n();
   const online = useOnlineStatus();
 
   const residentNav: NavItem[] = [
-    { to: '/resident/home', label: 'Home', Icon: Home },
-    { to: '/resident/complaints', label: 'Complaints', Icon: ClipboardList },
-    { to: '/resident/report', label: 'Report', Icon: PlusCircle },
-    { to: '/resident/notifications', label: 'Alerts', Icon: Bell, badge: unreadCount },
-    { to: '/resident/profile', label: 'Profile', Icon: User },
+    { to: '/resident/home', label: t('navHome'), Icon: Home },
+    { to: '/resident/complaints', label: t('navComplaints'), Icon: ClipboardList },
+    { to: '/resident/report', label: t('navReport'), Icon: PlusCircle },
+    { to: '/resident/notifications', label: t('navAlerts'), Icon: Bell, badge: unreadCount },
+    { to: '/resident/profile', label: t('navProfile'), Icon: User },
   ];
 
   const providerNav: NavItem[] = [
-    { to: '/provider/home', label: 'Home', Icon: Home },
-    { to: '/provider/requests', label: 'Requests', Icon: Radio },
-    { to: '/provider/tasks', label: 'My Tasks', Icon: ClipboardList },
-    { to: '/provider/notifications', label: 'Alerts', Icon: Bell, badge: unreadCount },
-    { to: '/provider/profile', label: 'Profile', Icon: User },
+    { to: '/provider/home', label: t('navHome'), Icon: Home },
+    { to: '/provider/requests', label: t('navRequests'), Icon: Radio },
+    { to: '/provider/tasks', label: t('navMyTasks'), Icon: ClipboardList },
+    { to: '/provider/notifications', label: t('navAlerts'), Icon: Bell, badge: unreadCount },
+    { to: '/provider/profile', label: t('navProfile'), Icon: User },
   ];
 
   const navItems = user?.role === 'service_provider' ? providerNav : residentNav;

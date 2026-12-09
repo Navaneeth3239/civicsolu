@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -63,6 +64,7 @@ function generateStrongPassword(): string {
 
 export const AdminResidentsPage: React.FC = () => {
   const { user } = useAdminAuth();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const residentsQuery = useQuery({
@@ -240,9 +242,15 @@ export const AdminResidentsPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {items.map((r) => (
-                  <tr key={r.user_id}>
+                  <tr
+                    key={r.user_id}
+                    onClick={() => navigate(`/admin/residents/previw?id=${r.user_id}`)}
+                    className="hover:bg-slate-50 cursor-pointer"
+                  >
                     <td className="px-5 py-4">
-                      <div className="font-semibold text-[#14243A]">{r.full_name}</div>
+                      <div className="font-semibold text-[#14243A] hover:text-[#087F82]">
+                        {r.full_name}
+                      </div>
                       <div className="text-xs text-slate-500">{r.email}</div>
                     </td>
                     <td className="px-5 py-4 text-slate-700">
@@ -258,7 +266,7 @@ export const AdminResidentsPage: React.FC = () => {
                         {r.verification_status}
                       </span>
                     </td>
-                    <td className="px-5 py-4 text-right">
+                    <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex flex-wrap justify-end gap-2">
                         <ActionButton
                           variant="secondary"

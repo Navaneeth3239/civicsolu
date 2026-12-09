@@ -7,12 +7,17 @@ import type {
   ComplaintDetail,
   ComplaintStatus,
   ComplaintSummary,
+  MaintenanceRunResult,
   MeResponse,
   NotificationItem,
   PaginatedResponse,
+  PreventiveScheduleItem,
   ProviderAdminItem,
   ProviderApprovalStatus,
+  ProviderPreviewResponse,
+  RecurrenceFrequency,
   ResidentAdminItem,
+  ResidentPreviewResponse,
   UnitAdminItem,
   VerificationStatus,
 } from '@shared/types/api';
@@ -144,9 +149,13 @@ export const adminApi = {
       method: 'PATCH',
       body: JSON.stringify({ verification_status: verificationStatus }),
     }),
+  getResidentPreview: (userId: string) =>
+    request<ResidentPreviewResponse>(`/admin/residents/${userId}/preview`),
 
   getProviders: (page = 1) =>
     request<PaginatedResponse<ProviderAdminItem>>(`/admin/providers?page=${page}`),
+  getProviderPreview: (userId: string) =>
+    request<ProviderPreviewResponse>(`/admin/providers/${userId}/preview`),
   updateProviderApproval: (
     userId: string,
     approvalStatus: ProviderApprovalStatus,
@@ -191,4 +200,42 @@ export const adminApi = {
   getNotifications: () => request<PaginatedResponse<NotificationItem>>('/notifications'),
   markNotificationRead: (id: string) =>
     request<NotificationItem>(`/notifications/${id}/read`, { method: 'PATCH' }),
+
+  getMaintenanceSchedules: () =>
+    request<PreventiveScheduleItem[]>('/admin/maintenance/schedules'),
+  createMaintenanceSchedule: (payload: {
+    category_id: string;
+    title: string;
+    description: string;
+    location_label: string;
+    priority: 'low' | 'medium' | 'high' | 'urgent';
+    frequency: RecurrenceFrequency;
+    interval_days: number;
+    next_run_at: string;
+    is_active?: boolean;
+  }) =>
+    request<PreventiveScheduleItem>('/admin/maintenance/schedules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateMaintenanceSchedule: (
+    scheduleId: string,
+    payload: { is_active?: boolean; next_run_at?: string },
+  ) =>
+    request<PreventiveScheduleItem>(`/admin/maintenance/schedules/${scheduleId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  deleteMaintenanceSchedule: async (scheduleId: string): Promise<void> => {
+    const token = await getAccessToken();
+    const res = await fetch(`${API_BASE}/admin/maintenance/schedules/${scheduleId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) {
+      throw new ApiClientError(res.status, `http_${res.status}`, 'Unable to delete schedule.');
+    }
+  },
+  runDueMaintenance: () =>
+    request<MaintenanceRunResult>('/admin/maintenance/run-due', { method: 'POST' }),
 };

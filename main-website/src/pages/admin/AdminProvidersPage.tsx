@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, PauseCircle } from 'lucide-react';
 import { RatingStars } from '@shared/components/RatingStars';
@@ -14,6 +15,7 @@ const BADGE: Record<ProviderApprovalStatus, string> = {
 };
 
 export const AdminProvidersPage: React.FC = () => {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [editingProvider, setEditingProvider] = useState<ProviderAdminItem | null>(null);
   const [selectedCats, setSelectedCats] = useState<string[]>([]);
@@ -87,9 +89,15 @@ export const AdminProvidersPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {items.map((p) => (
-                  <tr key={p.user_id}>
+                  <tr
+                    key={p.user_id}
+                    onClick={() => navigate(`/admin/providers/previw?id=${p.user_id}`)}
+                    className="hover:bg-slate-50 cursor-pointer"
+                  >
                     <td className="px-5 py-4">
-                      <div className="font-semibold text-[#14243A]">{p.full_name}</div>
+                      <div className="font-semibold text-[#14243A] hover:text-[#087F82]">
+                        {p.full_name}
+                      </div>
                       <div className="text-xs text-slate-500">
                         {p.email} {p.phone ? `· ${p.phone}` : ''}
                       </div>
@@ -131,7 +139,7 @@ export const AdminProvidersPage: React.FC = () => {
                         {p.approval_status}
                       </span>
                     </td>
-                    <td className="px-5 py-4 text-right">
+                    <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <div className="inline-flex flex-wrap justify-end gap-2">
                         <ActionButton variant="secondary" onClick={() => openCategoryEditor(p)}>
                           Categories

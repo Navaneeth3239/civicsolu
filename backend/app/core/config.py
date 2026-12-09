@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     max_upload_bytes: int = 5 * 1024 * 1024
     rate_limit_requests_per_minute: int = 120
 
+    # Escalation timers (minutes) and preventive scheduler
+    urgent_escalation_minutes: int = 30
+    high_escalation_minutes: int = 120
+    medium_escalation_minutes: int = 1440
+    automation_poll_seconds: int = 60
+
+    # Optional Firebase Cloud Messaging (FCM HTTP v1) credentials for native closed-app push
+    fcm_project_id: str = ""
+    fcm_service_account_json: str = ""
+
     @field_validator("supabase_url")
     @classmethod
     def strip_trailing_slash(cls, v: str) -> str:

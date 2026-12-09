@@ -5,7 +5,15 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.schemas.common import ComplaintStatus, ProviderApprovalStatus, VerificationStatus
+from app.schemas.common import (
+    AppRole,
+    ComplaintPriority,
+    ComplaintStatus,
+    ProviderApprovalStatus,
+    RecurrenceFrequency,
+    VerificationStatus,
+)
+from app.schemas.complaints import ComplaintFeedbackItem, ComplaintSummary
 
 
 class StatusCount(BaseModel):
@@ -25,6 +33,7 @@ class AdminDashboardMetrics(BaseModel):
     accepted_count: int
     in_progress_count: int
     completed_count: int
+    escalated_count: int = 0
     avg_resolution_hours: float | None = None
     verified_residents_count: int
     approved_providers_count: int
@@ -146,3 +155,119 @@ class NotificationItem(BaseModel):
     is_read: bool
     read_at: datetime | None = None
     created_at: datetime
+
+
+class ActivityTimelineEntry(BaseModel):
+    id: UUID
+    complaint_id: UUID
+    complaint_code: str
+    complaint_title: str
+    old_status: ComplaintStatus | None = None
+    new_status: ComplaintStatus
+    actor_id: UUID
+    actor_name: str
+    actor_role: AppRole
+    remarks: str | None = None
+    created_at: datetime
+
+
+class ResidentActivityStats(BaseModel):
+    total_submitted: int
+    pending_count: int
+    active_count: int
+    completed_count: int
+    confirmed_count: int
+    reopened_count: int
+    me_too_count: int
+    feedback_count: int
+
+
+class ResidentPreviewResponse(BaseModel):
+    resident: ResidentAdminItem
+    stats: ResidentActivityStats
+    complaints_submitted: list[ComplaintSummary] = []
+    me_too_complaints: list[ComplaintSummary] = []
+    feedback_given: list[ComplaintFeedbackItem] = []
+    recent_activity: list[ActivityTimelineEntry] = []
+
+
+class ProviderActivityStats(BaseModel):
+    total_assigned: int
+    active_count: int
+    completed_count: int
+    confirmed_count: int
+    reopened_count: int
+    avg_resolution_hours: float | None = None
+    average_rating: float | None = None
+    rating_count: int = 0
+
+
+class ProviderPreviewResponse(BaseModel):
+    provider: ProviderAdminItem
+    stats: ProviderActivityStats
+    assigned_jobs: list[ComplaintSummary] = []
+    feedback_received: list[ComplaintFeedbackItem] = []
+    recent_activity: list[ActivityTimelineEntry] = []
+
+
+class PreventiveScheduleCreateRequest(BaseModel):
+    category_id: UUID
+    title: str = Field(min_length=3, max_length=120)
+    description: str = Field(min_length=5, max_length=2000)
+    location_label: str = Field(min_length=2, max_length=160)
+    priority: ComplaintPriority = ComplaintPriority.MEDIUM
+    frequency: RecurrenceFrequency = RecurrenceFrequency.MONTHLY
+    interval_days: int = Field(default=30, ge=1, le=365)
+    next_run_at: datetime
+    is_active: bool = True
+
+
+class PreventiveScheduleUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=3, max_length=120)
+    description: str | None = Field(default=None, min_length=5, max_length=2000)
+    location_label: str | None = Field(default=None, min_length=2, max_length=160)
+    priority: ComplaintPriority | None = None
+    frequency: RecurrenceFrequency | None = None
+    interval_days: int | None = Field(default=None, ge=1, le=365)
+    next_run_at: datetime | None = None
+    is_active: bool | None = None
+
+
+class PreventiveScheduleItem(BaseModel):
+    id: UUID
+    apartment_id: UUID
+    category_id: UUID
+    category_name: str
+    title: str
+    description: str
+    location_label: str
+    priority: ComplaintPriority
+    frequency: RecurrenceFrequency
+    interval_days: int
+    next_run_at: datetime
+    last_run_at: datetime | None = None
+    is_active: bool
+    created_by: UUID
+    created_at: datetime
+
+
+class MaintenanceRunResult(BaseModel):
+    created_complaints: int
+    schedules_advanced: int
+    escalated_complaints: int = 0
+
+
+class PushTokenRegisterRequest(BaseModel):
+    token: str = Field(min_length=8, max_length=2048)
+    platform: str = Field(default="android", max_length=32)
+    device_label: str = Field(default="", max_length=120)
+
+
+class PushTokenItem(BaseModel):
+    id: UUID
+    user_id: UUID
+    platform: str
+    device_label: str
+    is_active: bool
+    created_at: datetime
+    updated_at: datetime

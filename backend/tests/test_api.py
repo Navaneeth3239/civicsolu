@@ -755,3 +755,194 @@ def test_admin_only_resident_creation(env):
         },
     )
     assert post_c.status_code == 201
+
+
+def test_all_complaints_me_too_and_confirm_reopen(env):
+    client: TestClient = env["client"]
+    admin_hdr = auth_header(env["admin_id"])
+    res_hdr = auth_header(env["resident_id"])
+    prov_hdr = auth_header(env["provider1_id"])
+
+    # Admin creates a second verified resident in same apartment
+    units = client.get("/api/v1/admin/units", headers=admin_hdr).json()
+    res2_resp = client.post(
+        "/api/v1/admin/residents",
+        headers=admin_hdr,
+        json={
+            "full_name": "Neighbor Two",
+            "email": "neighbor2@apt1.test",
+            "phone": "+919876543210",
+            "unit_id": units[0]["id"],
+            "password": "Password123!",
+        },
+    )
+    assert res2_resp.status_code == 201, res2_resp.text
+    res2 = res2_resp.json()
+    res2_hdr = auth_header(UUID(res2["user_id"]), "neighbor2@apt1.test")
+
+    # Resident 1 files shared lift/water issue
+    c = client.post(
+        "/api/v1/complaints",
+        headers=res_hdr,
+        json={
+            "category_id": str(env["plumbing_id"]),
+            "title": "Main water pump pressure drop",
+            "description": "Low water pressure across Block A floors 1 to 4.",
+            "location_label": "Block A Pump Room",
+            "priority": "high",
+        },
+    ).json()
+    cid = c["id"]
+
+    # Eligible provider automatically notified of new job
+    prov_notifs = client.get("/api/v1/notifications", headers=prov_hdr).json()["items"]
+    assert any(n["event_type"] == "new_job_available" and n["complaint_id"] == cid for n in prov_notifs)
+
+    # Neighbor sees complaint in /complaints/apartment without filer PII
+    apt_list = client.get("/api/v1/complaints/apartment", headers=res2_hdr).json()["items"]
+    found = next(item for item in apt_list if item["id"] == cid)
+    assert found["resident_name"] is None
+    assert found["is_own_complaint"] is False
+    assert found["me_too_count"] == 0
+
+    # Original filer cannot vote "Me too" on own complaint (409)
+    assert client.post(f"/api/v1/complaints/{cid}/me-too", headers=res_hdr).status_code == 409
+
+    # Neighbor toggles "Me too" on -> count becomes 1
+    mt1 = client.post(f"/api/v1/complaints/{cid}/me-too", headers=res2_hdr)
+    assert mt1.status_code == 200
+    assert mt1.json()["has_me_too"] is True
+    assert mt1.json()["me_too_count"] == 1
+
+    # Provider completes job -> resident reopens -> completes again -> resident confirms
+    assert client.post(f"/api/v1/complaints/{cid}/accept", headers=prov_hdr).status_code == 200
+    assert client.post(f"/api/v1/complaints/{cid}/start", headers=prov_hdr).status_code == 200
+    assert (
+        client.post(
+            f"/api/v1/complaints/{cid}/complete",
+            headers=prov_hdr,
+            json={"completion_notes": "Replaced faulty valve"},
+        ).status_code
+        == 200
+    )
+
+    reopened = client.post(
+        f"/api/v1/complaints/{cid}/reopen",
+        headers=res_hdr,
+        json={"reason": "Pressure still drops on 4th floor", "reassign": False},
+    )
+    assert reopened.status_code == 200
+    assert reopened.json()["status"] == "in_progress"
+    assert reopened.json()["reopen_count"] == 1
+
+    assert (
+        client.post(
+            f"/api/v1/complaints/{cid}/complete",
+            headers=prov_hdr,
+            json={"completion_notes": "Recalibrated pressure switch"},
+        ).status_code
+        == 200
+    )
+    confirmed = client.post(
+        f"/api/v1/complaints/{cid}/confirm",
+        headers=res_hdr,
+        json={"remarks": "Pressure is normal now"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["resident_confirmed_at"] is not None
+
+    # Admin Resident Preview & Provider Preview show complete activity
+    res_preview = client.get(
+        f"/api/v1/admin/residents/{res2['user_id']}/preview", headers=admin_hdr
+    )
+    assert res_preview.status_code == 200
+    assert res_preview.json()["stats"]["me_too_count"] == 1
+
+    prov_preview = client.get(
+        f"/api/v1/admin/providers/{env['provider1_id']}/preview", headers=admin_hdr
+    )
+    assert prov_preview.status_code == 200
+    assert prov_preview.json()["stats"]["confirmed_count"] >= 1
+    assert prov_preview.json()["stats"]["reopened_count"] >= 1
+
+
+def test_preventive_maintenance_escalation_and_push_tokens(env):
+    client: TestClient = env["client"]
+    admin_hdr = auth_header(env["admin_id"])
+    res_hdr = auth_header(env["resident_id"])
+    prov_hdr = auth_header(env["provider1_id"])
+    store: InMemoryDataStore = env["store"]
+
+    # Register push token
+    tok_res = client.post(
+        "/api/v1/me/push-tokens",
+        headers=prov_hdr,
+        json={"token": "fcm-demo-token-123456", "platform": "android", "device_label": "Pixel 8"},
+    )
+    assert tok_res.status_code == 201
+    assert tok_res.json()["platform"] == "android"
+
+    # Admin schedules due preventive task (e.g., Tank Cleaning)
+    due_at = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
+    sched = client.post(
+        "/api/v1/admin/maintenance/schedules",
+        headers=admin_hdr,
+        json={
+            "category_id": str(env["plumbing_id"]),
+            "title": "Overhead Tank Cleaning",
+            "description": "Quarterly sump and overhead tank chlorination & scrubbing.",
+            "location_label": "Block A Terrace Tank",
+            "priority": "medium",
+            "frequency": "quarterly",
+            "interval_days": 90,
+            "next_run_at": due_at,
+        },
+    )
+    assert sched.status_code == 201
+
+    # Also simulate an unaccepted high-priority complaint older than 2 hrs and medium older than 24 hrs
+    c_high = client.post(
+        "/api/v1/complaints",
+        headers=res_hdr,
+        json={
+            "category_id": str(env["electrical_id"]),
+            "title": "Transformer feeder overheating",
+            "description": "Main panel humming loudly.",
+            "location_label": "Basement Electrical Room",
+            "priority": "high",
+        },
+    ).json()
+    store.complaints[UUID(c_high["id"])]["created_at"] = datetime.now(UTC) - timedelta(hours=3)
+
+    c_med = client.post(
+        "/api/v1/complaints",
+        headers=res_hdr,
+        json={
+            "category_id": str(env["electrical_id"]),
+            "title": "Corridor tube light flickering",
+            "description": "Light flickers continuously on 2nd floor.",
+            "location_label": "Block A 2nd Floor",
+            "priority": "medium",
+        },
+    ).json()
+    store.complaints[UUID(c_med["id"])]["created_at"] = datetime.now(UTC) - timedelta(hours=25)
+
+    run_res = client.post("/api/v1/admin/maintenance/run-due", headers=admin_hdr)
+    assert run_res.status_code == 200
+    body = run_res.json()
+    assert body["created_complaints"] == 1
+    assert body["schedules_advanced"] == 1
+    assert body["escalated_complaints"] == 2
+
+    # Admin receives escalation notifications and dashboard shows escalated_count
+    adm_notifs = client.get("/api/v1/notifications", headers=admin_hdr).json()["items"]
+    esc_notifs = [n for n in adm_notifs if n["event_type"] == "complaint_escalated"]
+    assert len(esc_notifs) == 2
+
+    dash = client.get("/api/v1/admin/dashboard", headers=admin_hdr).json()
+    assert dash["escalated_count"] == 2
+
+    # Second run does not duplicate escalations or re-run future schedule
+    run_res_2 = client.post("/api/v1/admin/maintenance/run-due", headers=admin_hdr)
+    assert run_res_2.json()["created_complaints"] == 0
+    assert run_res_2.json()["escalated_complaints"] == 0

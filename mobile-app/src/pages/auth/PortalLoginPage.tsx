@@ -4,10 +4,12 @@ import { AlertCircle, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { CivicSoluLogo } from '@shared/components/CivicSoluLogo';
 import { ActionButton } from '@shared/components/StateViews';
 import { useAuth, type MobilePortalRole } from '../../contexts/AuthContext';
+import { useI18n } from '../../contexts/I18nContext';
 
 export const PortalLoginPage: React.FC<{ role: MobilePortalRole }> = ({ role }) => {
   const navigate = useNavigate();
   const { signInForPortal } = useAuth();
+  const { t } = useI18n();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -16,7 +18,7 @@ export const PortalLoginPage: React.FC<{ role: MobilePortalRole }> = ({ role }) 
   const [submitting, setSubmitting] = useState(false);
 
   const isResident = role === 'resident';
-  const title = isResident ? 'Resident Sign In' : 'Service Provider Sign In';
+  const title = isResident ? t('residentSignIn') : t('providerSignIn');
   const subtitle = isResident
     ? 'Sign in with your verified apartment resident credentials.'
     : 'Sign in with your approved maintenance technician credentials.';
@@ -49,7 +51,7 @@ export const PortalLoginPage: React.FC<{ role: MobilePortalRole }> = ({ role }) 
           className="inline-flex items-center gap-1.5 min-h-[44px] px-2 -ml-2 text-sm font-medium text-slate-600 hover:text-[#14243A]"
         >
           <ArrowLeft className="w-4 h-4" aria-hidden />
-          Change role
+          {t('changeRole')}
         </button>
         <CivicSoluLogo size="sm" />
       </div>
@@ -82,7 +84,7 @@ export const PortalLoginPage: React.FC<{ role: MobilePortalRole }> = ({ role }) 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-[#14243A] mb-1">
-              Email address
+              {t('emailAddress')}
             </label>
             <input
               id="email"
@@ -98,7 +100,7 @@ export const PortalLoginPage: React.FC<{ role: MobilePortalRole }> = ({ role }) 
 
           <div>
             <label htmlFor="password" className="block text-sm font-medium text-[#14243A] mb-1">
-              Password
+              {t('password')}
             </label>
             <div className="relative">
               <input
@@ -127,12 +129,12 @@ export const PortalLoginPage: React.FC<{ role: MobilePortalRole }> = ({ role }) 
               to="/forgot-password"
               className="text-xs font-semibold text-[#087F82] hover:underline py-1"
             >
-              Forgot password?
+              {t('forgotPassword')}
             </Link>
           </div>
 
           <ActionButton type="submit" loading={submitting} fullWidth>
-            {submitting ? 'Verifying account...' : 'Sign In'}
+            {submitting ? t('verifyingAccount') : t('signIn')}
           </ActionButton>
         </form>
 
@@ -140,7 +142,7 @@ export const PortalLoginPage: React.FC<{ role: MobilePortalRole }> = ({ role }) 
           <div className="pt-3 border-t border-slate-100 text-center text-xs text-slate-600">
             New technician?{' '}
             <Link to="/signup/provider" className="font-semibold text-[#087F82] hover:underline">
-              Create Service Provider Account
+              {t('createProviderAccount')}
             </Link>
           </div>
         )}

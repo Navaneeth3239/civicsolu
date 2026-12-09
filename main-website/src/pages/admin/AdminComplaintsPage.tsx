@@ -190,8 +190,28 @@ export const AdminComplaintsPage: React.FC = () => {
                       </td>
                       <td className="px-5 py-4">
                         <div className="font-semibold text-[#14243A]">{c.title}</div>
-                        <div className="mt-1">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <PriorityBadge priority={c.priority} />
+                          {c.escalated_at && c.status === 'pending' && (
+                            <span className="text-[10px] font-semibold bg-red-50 text-red-700 border border-red-200 rounded-[8px] px-1.5 py-0.5">
+                              SLA Escalated
+                            </span>
+                          )}
+                          {c.is_preventive && (
+                            <span className="text-[10px] font-semibold bg-teal-50 text-[#087F82] border border-teal-200 rounded-[8px] px-1.5 py-0.5">
+                              Preventive
+                            </span>
+                          )}
+                          {(c.me_too_count ?? 0) > 0 && (
+                            <span className="text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200 rounded-[8px] px-1.5 py-0.5 tabular-nums">
+                              +{c.me_too_count} Me Too
+                            </span>
+                          )}
+                          {c.resident_confirmed_at && (
+                            <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-[8px] px-1.5 py-0.5">
+                              Confirmed
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-5 py-4 text-slate-700">{c.category_name}</td>

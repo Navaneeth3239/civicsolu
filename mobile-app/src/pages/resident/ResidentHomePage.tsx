@@ -1,15 +1,17 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Megaphone, PlusCircle, ArrowRight } from 'lucide-react';
+import { ArrowRight, Calendar, ListChecks, Megaphone, PlusCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { ActionButton, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
 import { ComplaintCard } from '../../components/ComplaintCard';
 import { useAuth } from '../../contexts/AuthContext';
+import { useI18n } from '../../contexts/I18nContext';
 import { mobileApi } from '../../lib/api';
 
 export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
   const { user } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
 
   const complaintsQuery = useQuery({
@@ -33,9 +35,11 @@ export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
         <div className="flex items-start justify-between gap-2">
           <div>
             <p className="text-xs font-medium text-teal-200 uppercase tracking-wider">
-              Verified Resident
+              {t('verifiedResident')}
             </p>
-            <h1 className="text-xl font-bold mt-0.5">Hello, {user?.full_name.split(' ')[0]}</h1>
+            <h1 className="text-xl font-bold mt-0.5">
+              {t('helloPrefix')} {user?.full_name.split(' ')[0]}
+            </h1>
             {user?.unit && (
               <p className="text-xs text-slate-300 mt-0.5">
                 {user.unit.block_name} &middot; Unit {user.unit.unit_number}
@@ -44,21 +48,42 @@ export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
           </div>
         </div>
 
-        <ActionButton
-          fullWidth
-          onClick={() => navigate('/resident/report')}
-          className="bg-[#087F82] hover:bg-[#066669]"
-        >
-          <PlusCircle className="w-4 h-4" aria-hidden />
-          Report Maintenance Issue
-        </ActionButton>
+        <div className="space-y-2">
+          <ActionButton
+            fullWidth
+            onClick={() => navigate('/resident/report')}
+            className="bg-[#087F82] hover:bg-[#066669]"
+          >
+            <PlusCircle className="w-4 h-4" aria-hidden />
+            {t('reportIssueBtn')}
+          </ActionButton>
+
+          <div className="grid grid-cols-2 gap-2">
+            <ActionButton
+              variant="secondary"
+              onClick={() => navigate('/resident/complaints?scope=all')}
+              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs"
+            >
+              <ListChecks className="w-4 h-4" aria-hidden />
+              {t('allComplaintsBtn')}
+            </ActionButton>
+            <ActionButton
+              variant="secondary"
+              onClick={() => navigate('/resident/calendar')}
+              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs"
+            >
+              <Calendar className="w-4 h-4" aria-hidden />
+              {t('maintenanceCalendarBtn')}
+            </ActionButton>
+          </div>
+        </div>
       </section>
 
       <section aria-label="Complaint summary" className="grid grid-cols-3 gap-2.5">
         {[
-          { label: 'Pending', value: pendingCount, color: 'text-amber-700' },
-          { label: 'Active', value: activeCount, color: 'text-blue-700' },
-          { label: 'Completed', value: completedCount, color: 'text-emerald-700' },
+          { label: t('pendingLabel'), value: pendingCount, color: 'text-amber-700' },
+          { label: t('activeLabel'), value: activeCount, color: 'text-blue-700' },
+          { label: t('completedLabel'), value: completedCount, color: 'text-emerald-700' },
         ].map((stat) => (
           <div
             key={stat.label}
@@ -73,10 +98,10 @@ export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
       <section className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[#14243A] uppercase tracking-wide">
-            Announcements
+            {t('announcementsTitle')}
           </h2>
           <Link to="/resident/announcements" className="text-xs font-semibold text-[#087F82]">
-            View all
+            {t('viewAll')}
           </Link>
         </div>
         {announcementsQuery.isLoading ? (
@@ -93,7 +118,7 @@ export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
           </div>
         ) : (
           <div className="bg-white border border-slate-200 rounded-[12px] p-3.5 text-xs text-slate-500">
-            No apartment announcements posted right now.
+            {t('noAnnouncements')}
           </div>
         )}
       </section>
@@ -101,13 +126,13 @@ export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
       <section className="space-y-2.5">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-[#14243A] uppercase tracking-wide">
-            Recent Complaints
+            {t('recentComplaintsTitle')}
           </h2>
           <Link
-            to="/resident/complaints"
+            to="/resident/complaints?scope=all"
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#087F82]"
           >
-            All <ArrowRight className="w-3.5 h-3.5" aria-hidden />
+            {t('allComplaintsBtn')} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
           </Link>
         </div>
 
@@ -120,8 +145,7 @@ export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
           />
         ) : items.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-[12px] p-5 text-center text-sm text-slate-600">
-            No complaints submitted yet. Tap <strong>Report Maintenance Issue</strong> to get
-            started.
+            {t('noComplaintsYet')}
           </div>
         ) : (
           <div className="space-y-3">

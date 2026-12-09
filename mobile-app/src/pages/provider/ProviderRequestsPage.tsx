@@ -6,10 +6,12 @@ import { ActionButton, EmptyState, ErrorState, SkeletonCard } from '@shared/comp
 import { MobileLayout } from '../../components/MobileLayout';
 import { ComplaintCard } from '../../components/ComplaintCard';
 import { useAuth } from '../../contexts/AuthContext';
+import { useI18n } from '../../contexts/I18nContext';
 import { ApiClientError, mobileApi } from '../../lib/api';
 
 export const ProviderRequestsPage: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
   const { user } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -48,7 +50,7 @@ export const ProviderRequestsPage: React.FC<{ unreadCount: number }> = ({ unread
   });
 
   return (
-    <MobileLayout title="Available Requests" unreadCount={unreadCount}>
+    <MobileLayout title={t('availableRequestsTitle')} unreadCount={unreadCount}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex gap-2 overflow-x-auto pb-1">
           <button
@@ -60,7 +62,7 @@ export const ProviderRequestsPage: React.FC<{ unreadCount: number }> = ({ unread
                 : 'bg-white text-slate-700 border-slate-200'
             }`}
           >
-            All Eligible
+            {t('allEligible')}
           </button>
           {user?.eligible_categories.map((cat) => (
             <button
@@ -129,7 +131,7 @@ export const ProviderRequestsPage: React.FC<{ unreadCount: number }> = ({ unread
                     className="shrink-0"
                   >
                     <Check className="w-4 h-4" aria-hidden />
-                    Accept
+                    {t('acceptBtn')}
                   </ActionButton>
                 </div>
               }

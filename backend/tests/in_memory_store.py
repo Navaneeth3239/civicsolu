@@ -1,21 +1,32 @@
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 from app.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationAppError
 from app.core.store import AuthProfileContext
 from app.schemas.admin import (
+    ActivityTimelineEntry,
     AdminCreateResidentRequest,
     AdminDashboardMetrics,
     AnnouncementItem,
     BlockItem,
     CategoryCount,
+    MaintenanceRunResult,
     NotificationItem,
+    PreventiveScheduleCreateRequest,
+    PreventiveScheduleItem,
+    PreventiveScheduleUpdateRequest,
+    ProviderActivityStats,
     ProviderAdminItem,
+    ProviderPreviewResponse,
+    PushTokenItem,
+    PushTokenRegisterRequest,
+    ResidentActivityStats,
     ResidentAdminItem,
+    ResidentPreviewResponse,
     StatusCount,
     UnitAdminItem,
 )
@@ -33,6 +44,7 @@ from app.schemas.common import (
     ComplaintPriority,
     ComplaintStatus,
     ProviderApprovalStatus,
+    RecurrenceFrequency,
     VerificationStatus,
 )
 from app.schemas.complaints import (
@@ -40,6 +52,7 @@ from app.schemas.complaints import (
     ComplaintDetailResponse,
     ComplaintFeedbackItem,
     ComplaintSummary,
+    MeTooResponse,
     ProviderPublicSummary,
     ResidentBrief,
     StatusHistoryItem,
@@ -66,6 +79,9 @@ class InMemoryDataStore:
         self.notifications: dict[UUID, dict[str, Any]] = {}
         self.announcements: dict[UUID, dict[str, Any]] = {}
         self.feedback: dict[UUID, dict[str, Any]] = {}
+        self.me_too: set[tuple[UUID, UUID]] = set()
+        self.schedules: dict[UUID, dict[str, Any]] = {}
+        self.push_tokens: dict[tuple[UUID, str], dict[str, Any]] = {}
 
     def health_check(self) -> bool:
         return True
@@ -148,11 +164,16 @@ class InMemoryDataStore:
         rows = [CategorySummary(**c) for c in self.categories.values() if include_inactive or c["is_active"]]
         return sorted(rows, key=lambda x: x.sort_order)
 
-    def _to_summary(self, row: dict[str, Any], include_resident_pii: bool) -> ComplaintSummary:
+    def _to_summary(
+        self, row: dict[str, Any], include_resident_pii: bool, current_user_id: UUID | None = None
+    ) -> ComplaintSummary:
         cat = self.categories[row["category_id"]]
         prov = self.profiles.get(row["assigned_provider_id"]) if row["assigned_provider_id"] else None
-        res_prof = self.profiles.get(row["resident_id"]) if include_resident_pii else None
-        unit = self.units.get(row["unit_id"]) if (include_resident_pii and row["unit_id"]) else None
+        can_see = include_resident_pii or (current_user_id is not None and row["resident_id"] == current_user_id)
+        res_prof = self.profiles.get(row["resident_id"]) if can_see else None
+        unit = self.units.get(row["unit_id"]) if (can_see and row["unit_id"]) else None
+        mt_count = sum(1 for cid, _ in self.me_too if cid == row["id"])
+        has_mt = (row["id"], current_user_id) in self.me_too if current_user_id else False
         return ComplaintSummary(
             id=row["id"],
             complaint_code=row["complaint_code"],
@@ -169,6 +190,15 @@ class InMemoryDataStore:
             assigned_provider_name=prov["full_name"] if prov else None,
             resident_name=res_prof["full_name"] if res_prof else None,
             unit_number=unit["unit_number"] if unit else None,
+            me_too_count=mt_count,
+            has_me_too=has_mt,
+            resident_confirmed_at=row.get("resident_confirmed_at"),
+            reopen_count=row.get("reopen_count", 0),
+            last_reopened_at=row.get("last_reopened_at"),
+            escalated_at=row.get("escalated_at"),
+            is_preventive=row.get("is_preventive", False),
+            schedule_id=row.get("schedule_id"),
+            is_own_complaint=(row["resident_id"] == current_user_id) if current_user_id else None,
             created_at=row["created_at"],
             accepted_at=row["accepted_at"],
             started_at=row["started_at"],
@@ -177,10 +207,12 @@ class InMemoryDataStore:
         )
 
     def _to_detail(self, ctx: AuthProfileContext, row: dict[str, Any]) -> ComplaintDetailResponse:
-        include_resident_pii = ctx.role in (AppRole.RESIDENT, AppRole.ADMIN) or (
-            ctx.role == AppRole.SERVICE_PROVIDER and row["assigned_provider_id"] == ctx.user_id
+        include_resident_pii = (
+            ctx.role == AppRole.ADMIN
+            or (ctx.role == AppRole.RESIDENT and row["resident_id"] == ctx.user_id)
+            or (ctx.role == AppRole.SERVICE_PROVIDER and row["assigned_provider_id"] == ctx.user_id)
         )
-        summary = self._to_summary(row, include_resident_pii=include_resident_pii)
+        summary = self._to_summary(row, include_resident_pii=include_resident_pii, current_user_id=ctx.user_id)
         prov_summary = None
         if row["assigned_provider_id"]:
             p = self.profiles[row["assigned_provider_id"]]
@@ -301,7 +333,30 @@ class InMemoryDataStore:
                     "created_at": now,
                 }
             )
+            self._notify_providers_for_new_complaint(row, now)
             return self._to_detail(ctx, row)
+
+    def _notify_providers_for_new_complaint(self, row: dict[str, Any], now: datetime) -> None:
+        for pid, sp in self.providers.items():
+            if (
+                sp["apartment_id"] == row["apartment_id"]
+                and sp["approval_status"] == ProviderApprovalStatus.APPROVED
+                and (pid, row["category_id"]) in self.provider_categories
+            ):
+                nid = uuid4()
+                prio = row["priority"].value if hasattr(row["priority"], "value") else str(row["priority"])
+                self.notifications[nid] = {
+                    "id": nid,
+                    "recipient_id": pid,
+                    "apartment_id": row["apartment_id"],
+                    "complaint_id": row["id"],
+                    "event_type": "new_job_available",
+                    "title": f"New {prio.upper()} Job Available",
+                    "message": f"{row['complaint_code']}: {row['title']} at {row['location_label']}.",
+                    "is_read": False,
+                    "read_at": None,
+                    "created_at": now,
+                }
 
     def list_resident_complaints(
         self,
@@ -373,8 +428,6 @@ class InMemoryDataStore:
             raise NotFoundError("Complaint not found")
         if row["apartment_id"] != ctx.apartment_id:
             raise ForbiddenError("Cross-apartment complaint access is denied")
-        if ctx.role == AppRole.RESIDENT and row["resident_id"] != ctx.user_id:
-            raise ForbiddenError("You are not authorized to view this complaint")
         if ctx.role == AppRole.SERVICE_PROVIDER:
             is_assigned = row["assigned_provider_id"] == ctx.user_id
             is_eligible_pending = (
@@ -382,6 +435,159 @@ class InMemoryDataStore:
             )
             if not (is_assigned or is_eligible_pending):
                 raise ForbiddenError("You are not authorized to view this complaint")
+        return self._to_detail(ctx, row)
+
+    def list_apartment_complaints(
+        self,
+        ctx: AuthProfileContext,
+        status_filter: ComplaintStatus | None,
+        category_id: UUID | None,
+        search: str | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[ComplaintSummary], int]:
+        rows = [c for c in self.complaints.values() if c["apartment_id"] == ctx.apartment_id]
+        if status_filter:
+            rows = [c for c in rows if c["status"] == status_filter]
+        if category_id:
+            rows = [c for c in rows if c["category_id"] == category_id]
+        if search:
+            q = search.lower().strip()
+            rows = [
+                c
+                for c in rows
+                if q in c["title"].lower() or q in c["complaint_code"].lower() or q in c["location_label"].lower()
+            ]
+        rows.sort(key=lambda c: c["created_at"], reverse=True)
+        total = len(rows)
+        start = (page - 1) * page_size
+        items = [
+            self._to_summary(r, False, current_user_id=ctx.user_id)
+            for r in rows[start : start + page_size]
+        ]
+        return items, total
+
+    def toggle_me_too(self, ctx: AuthProfileContext, complaint_id: UUID) -> MeTooResponse:
+        row = self.complaints.get(complaint_id)
+        if not row:
+            raise NotFoundError("Complaint not found")
+        if row["apartment_id"] != ctx.apartment_id:
+            raise ForbiddenError("Cross-apartment access is denied")
+        if row["resident_id"] == ctx.user_id:
+            raise ConflictError("You already submitted this complaint")
+        key = (complaint_id, ctx.user_id)
+        if key in self.me_too:
+            self.me_too.remove(key)
+            has_mt = False
+        else:
+            self.me_too.add(key)
+            has_mt = True
+        cnt = sum(1 for cid, _ in self.me_too if cid == complaint_id)
+        return MeTooResponse(complaint_id=complaint_id, me_too_count=cnt, has_me_too=has_mt)
+
+    def confirm_complaint(
+        self, ctx: AuthProfileContext, complaint_id: UUID, remarks: str | None
+    ) -> ComplaintDetailResponse:
+        row = self.complaints.get(complaint_id)
+        if not row:
+            raise NotFoundError("Complaint not found")
+        if row["apartment_id"] != ctx.apartment_id or row["resident_id"] != ctx.user_id:
+            raise ForbiddenError("Only the submitting resident can confirm completion")
+        if row["status"] != ComplaintStatus.COMPLETED:
+            raise ConflictError("Only completed complaints can be confirmed")
+        if not row.get("resident_confirmed_at"):
+            now = datetime.now(UTC)
+            row["resident_confirmed_at"] = now
+            row["updated_at"] = now
+            self.history.append(
+                {
+                    "id": uuid4(),
+                    "complaint_id": complaint_id,
+                    "old_status": ComplaintStatus.COMPLETED,
+                    "new_status": ComplaintStatus.COMPLETED,
+                    "actor_id": ctx.user_id,
+                    "actor_role": ctx.role,
+                    "remarks": (remarks or "").strip() or "Resident confirmed the repair",
+                    "created_at": now,
+                }
+            )
+            if row["assigned_provider_id"]:
+                nid = uuid4()
+                self.notifications[nid] = {
+                    "id": nid,
+                    "recipient_id": row["assigned_provider_id"],
+                    "apartment_id": ctx.apartment_id,
+                    "complaint_id": complaint_id,
+                    "event_type": "complaint_confirmed",
+                    "title": "Resolution Confirmed",
+                    "message": f"{ctx.full_name} confirmed your work on {row['complaint_code']}.",
+                    "is_read": False,
+                    "read_at": None,
+                    "created_at": now,
+                }
+        return self._to_detail(ctx, row)
+
+    def reopen_complaint(
+        self, ctx: AuthProfileContext, complaint_id: UUID, reason: str, reassign: bool
+    ) -> ComplaintDetailResponse:
+        row = self.complaints.get(complaint_id)
+        if not row:
+            raise NotFoundError("Complaint not found")
+        if row["apartment_id"] != ctx.apartment_id or row["resident_id"] != ctx.user_id:
+            raise ForbiddenError("Only the submitting resident can reopen this complaint")
+        if row["status"] != ComplaintStatus.COMPLETED:
+            raise ConflictError("Only completed complaints can be reopened")
+        now = datetime.now(UTC)
+        target_pending = reassign or row["assigned_provider_id"] is None
+        new_status = ComplaintStatus.PENDING if target_pending else ComplaintStatus.IN_PROGRESS
+        old_prov = row["assigned_provider_id"]
+        row["status"] = new_status
+        row["completed_at"] = None
+        row["resident_confirmed_at"] = None
+        row["reopen_count"] = row.get("reopen_count", 0) + 1
+        row["last_reopened_at"] = now
+        row["updated_at"] = now
+        if target_pending:
+            row["assigned_provider_id"] = None
+            row["accepted_at"] = None
+            row["started_at"] = None
+            row["completion_notes"] = None
+            row["escalated_at"] = None
+        self.history.append(
+            {
+                "id": uuid4(),
+                "complaint_id": complaint_id,
+                "old_status": ComplaintStatus.COMPLETED,
+                "new_status": new_status,
+                "actor_id": ctx.user_id,
+                "actor_role": ctx.role,
+                "remarks": f"Reopened: {reason.strip()}",
+                "created_at": now,
+            }
+        )
+        recipients = {
+            pid
+            for pid, p in self.profiles.items()
+            if p["apartment_id"] == ctx.apartment_id and p["role"] == AppRole.ADMIN
+        }
+        if not target_pending and old_prov:
+            recipients.add(old_prov)
+        for rid in recipients:
+            nid = uuid4()
+            self.notifications[nid] = {
+                "id": nid,
+                "recipient_id": rid,
+                "apartment_id": ctx.apartment_id,
+                "complaint_id": complaint_id,
+                "event_type": "complaint_reopened",
+                "title": "Complaint Reopened by Resident",
+                "message": f"{row['complaint_code']} ({row['title']}) was reopened: {reason.strip()}",
+                "is_read": False,
+                "read_at": None,
+                "created_at": now,
+            }
+        if target_pending:
+            self._notify_providers_for_new_complaint(row, now)
         return self._to_detail(ctx, row)
 
     def accept_complaint(self, ctx: AuthProfileContext, complaint_id: UUID) -> ComplaintDetailResponse:
@@ -624,6 +830,9 @@ class InMemoryDataStore:
             accepted_count=counts[ComplaintStatus.ACCEPTED],
             in_progress_count=counts[ComplaintStatus.IN_PROGRESS],
             completed_count=counts[ComplaintStatus.COMPLETED],
+            escalated_count=sum(
+                1 for c in rows if c["status"] == ComplaintStatus.PENDING and c.get("escalated_at")
+            ),
             avg_resolution_hours=round(sum(durations) / len(durations), 2) if durations else None,
             verified_residents_count=sum(
                 1 for r in res_list if r["verification_status"] == VerificationStatus.VERIFIED
@@ -1043,3 +1252,343 @@ class InMemoryDataStore:
         total = len(rows)
         start = (page - 1) * page_size
         return [self._to_feedback_item(r) for r in rows[start : start + page_size]], total
+
+    def register_push_token(
+        self, ctx: AuthProfileContext, payload: PushTokenRegisterRequest
+    ) -> PushTokenItem:
+        now = datetime.now(UTC)
+        key = (ctx.user_id, payload.token.strip())
+        existing = self.push_tokens.get(key)
+        if existing:
+            existing["platform"] = payload.platform.strip() or "android"
+            existing["device_label"] = payload.device_label.strip()
+            existing["is_active"] = True
+            existing["updated_at"] = now
+            row = existing
+        else:
+            row = {
+                "id": uuid4(),
+                "user_id": ctx.user_id,
+                "platform": payload.platform.strip() or "android",
+                "device_label": payload.device_label.strip(),
+                "is_active": True,
+                "created_at": now,
+                "updated_at": now,
+            }
+            self.push_tokens[key] = row
+        return PushTokenItem(**row)
+
+    def _to_activity_entry(self, h: dict[str, Any]) -> ActivityTimelineEntry:
+        c = self.complaints[h["complaint_id"]]
+        return ActivityTimelineEntry(
+            id=h["id"],
+            complaint_id=h["complaint_id"],
+            complaint_code=c["complaint_code"],
+            complaint_title=c["title"],
+            old_status=h["old_status"],
+            new_status=h["new_status"],
+            actor_id=h["actor_id"],
+            actor_name=self.profiles[h["actor_id"]]["full_name"],
+            actor_role=h["actor_role"],
+            remarks=h["remarks"],
+            created_at=h["created_at"],
+        )
+
+    def get_resident_preview(
+        self, ctx: AuthProfileContext, resident_user_id: UUID
+    ) -> ResidentPreviewResponse:
+        items, _ = self.list_admin_residents(ctx, 1, 100)
+        resident = next((r for r in items if r.user_id == resident_user_id), None)
+        if not resident:
+            raise NotFoundError("Resident not found in your apartment")
+        sub_rows = [
+            c
+            for c in self.complaints.values()
+            if c["apartment_id"] == ctx.apartment_id and c["resident_id"] == resident_user_id
+        ]
+        sub_rows.sort(key=lambda c: c["created_at"], reverse=True)
+        submitted = [self._to_summary(r, True, current_user_id=ctx.user_id) for r in sub_rows]
+        mt_cids = {cid for cid, uid in self.me_too if uid == resident_user_id}
+        mt_rows = [
+            c
+            for c in self.complaints.values()
+            if c["id"] in mt_cids and c["apartment_id"] == ctx.apartment_id
+        ]
+        me_too_complaints = [self._to_summary(r, True, current_user_id=ctx.user_id) for r in mt_rows]
+        feedback_given = [
+            self._to_feedback_item(f)
+            for f in self.feedback.values()
+            if f["resident_id"] == resident_user_id
+        ]
+        sub_ids = {r["id"] for r in sub_rows}
+        recent_activity = [
+            self._to_activity_entry(h)
+            for h in sorted(self.history, key=lambda x: x["created_at"], reverse=True)
+            if h["complaint_id"] in sub_ids
+        ][:50]
+        return ResidentPreviewResponse(
+            resident=resident,
+            stats=ResidentActivityStats(
+                total_submitted=len(submitted),
+                pending_count=sum(1 for c in submitted if c.status == ComplaintStatus.PENDING),
+                active_count=sum(
+                    1 for c in submitted if c.status in (ComplaintStatus.ACCEPTED, ComplaintStatus.IN_PROGRESS)
+                ),
+                completed_count=sum(1 for c in submitted if c.status == ComplaintStatus.COMPLETED),
+                confirmed_count=sum(1 for c in submitted if c.resident_confirmed_at is not None),
+                reopened_count=sum(c.reopen_count for c in submitted),
+                me_too_count=len(me_too_complaints),
+                feedback_count=len(feedback_given),
+            ),
+            complaints_submitted=submitted,
+            me_too_complaints=me_too_complaints,
+            feedback_given=feedback_given,
+            recent_activity=recent_activity,
+        )
+
+    def get_provider_preview(
+        self, ctx: AuthProfileContext, provider_user_id: UUID
+    ) -> ProviderPreviewResponse:
+        items, _ = self.list_admin_providers(ctx, 1, 100)
+        provider = next((p for p in items if p.user_id == provider_user_id), None)
+        if not provider:
+            raise NotFoundError("Service provider not found in your apartment")
+        job_rows = [
+            c
+            for c in self.complaints.values()
+            if c["apartment_id"] == ctx.apartment_id and c["assigned_provider_id"] == provider_user_id
+        ]
+        job_rows.sort(key=lambda c: c["updated_at"], reverse=True)
+        assigned_jobs = [self._to_summary(r, True, current_user_id=ctx.user_id) for r in job_rows]
+        feedback_received = [
+            self._to_feedback_item(f)
+            for f in self.feedback.values()
+            if f["provider_id"] == provider_user_id
+        ]
+        recent_activity = [
+            self._to_activity_entry(h)
+            for h in sorted(self.history, key=lambda x: x["created_at"], reverse=True)
+            if h["actor_id"] == provider_user_id
+        ][:50]
+        durations = [
+            max(0.0, (j["completed_at"] - j["accepted_at"]).total_seconds() / 3600.0)
+            for j in job_rows
+            if j.get("completed_at") and j.get("accepted_at")
+        ]
+        return ProviderPreviewResponse(
+            provider=provider,
+            stats=ProviderActivityStats(
+                total_assigned=len(assigned_jobs),
+                active_count=sum(
+                    1
+                    for c in assigned_jobs
+                    if c.status in (ComplaintStatus.ACCEPTED, ComplaintStatus.IN_PROGRESS)
+                ),
+                completed_count=sum(1 for c in assigned_jobs if c.status == ComplaintStatus.COMPLETED),
+                confirmed_count=sum(1 for c in assigned_jobs if c.resident_confirmed_at is not None),
+                reopened_count=sum(c.reopen_count for c in assigned_jobs),
+                avg_resolution_hours=round(sum(durations) / len(durations), 2) if durations else None,
+                average_rating=provider.average_rating,
+                rating_count=provider.rating_count,
+            ),
+            assigned_jobs=assigned_jobs,
+            feedback_received=feedback_received,
+            recent_activity=recent_activity,
+        )
+
+    def _to_schedule_item(self, s: dict[str, Any]) -> PreventiveScheduleItem:
+        return PreventiveScheduleItem(
+            id=s["id"],
+            apartment_id=s["apartment_id"],
+            category_id=s["category_id"],
+            category_name=self.categories[s["category_id"]]["name"],
+            title=s["title"],
+            description=s["description"],
+            location_label=s["location_label"],
+            priority=s["priority"],
+            frequency=s["frequency"],
+            interval_days=s["interval_days"],
+            next_run_at=s["next_run_at"],
+            last_run_at=s["last_run_at"],
+            is_active=s["is_active"],
+            created_by=s["created_by"],
+            created_at=s["created_at"],
+        )
+
+    def list_maintenance_schedules(
+        self, ctx: AuthProfileContext, include_inactive: bool = False
+    ) -> list[PreventiveScheduleItem]:
+        rows = [
+            s
+            for s in self.schedules.values()
+            if s["apartment_id"] == ctx.apartment_id and (include_inactive or s["is_active"])
+        ]
+        rows.sort(key=lambda s: s["next_run_at"])
+        return [self._to_schedule_item(s) for s in rows]
+
+    def create_maintenance_schedule(
+        self, ctx: AuthProfileContext, payload: PreventiveScheduleCreateRequest
+    ) -> PreventiveScheduleItem:
+        cat = self.categories.get(payload.category_id)
+        if not cat or not cat["is_active"]:
+            raise ValidationAppError("Selected maintenance category is invalid or inactive")
+        days_map = {
+            RecurrenceFrequency.WEEKLY: 7,
+            RecurrenceFrequency.MONTHLY: 30,
+            RecurrenceFrequency.QUARTERLY: 90,
+            RecurrenceFrequency.YEARLY: 365,
+            RecurrenceFrequency.CUSTOM: payload.interval_days,
+        }
+        sid = uuid4()
+        row = {
+            "id": sid,
+            "apartment_id": ctx.apartment_id,
+            "category_id": payload.category_id,
+            "title": payload.title.strip(),
+            "description": payload.description.strip(),
+            "location_label": payload.location_label.strip(),
+            "priority": payload.priority,
+            "frequency": payload.frequency,
+            "interval_days": days_map[payload.frequency],
+            "next_run_at": payload.next_run_at.astimezone(UTC),
+            "last_run_at": None,
+            "is_active": payload.is_active,
+            "created_by": ctx.user_id,
+            "created_at": datetime.now(UTC),
+        }
+        self.schedules[sid] = row
+        return self._to_schedule_item(row)
+
+    def update_maintenance_schedule(
+        self, ctx: AuthProfileContext, schedule_id: UUID, payload: PreventiveScheduleUpdateRequest
+    ) -> PreventiveScheduleItem:
+        s = self.schedules.get(schedule_id)
+        if not s or s["apartment_id"] != ctx.apartment_id:
+            raise NotFoundError("Preventive maintenance schedule not found")
+        if payload.title is not None:
+            s["title"] = payload.title.strip()
+        if payload.description is not None:
+            s["description"] = payload.description.strip()
+        if payload.location_label is not None:
+            s["location_label"] = payload.location_label.strip()
+        if payload.priority is not None:
+            s["priority"] = payload.priority
+        if payload.frequency is not None:
+            s["frequency"] = payload.frequency
+        if payload.interval_days is not None:
+            s["interval_days"] = payload.interval_days
+        if payload.next_run_at is not None:
+            s["next_run_at"] = payload.next_run_at.astimezone(UTC)
+        if payload.is_active is not None:
+            s["is_active"] = payload.is_active
+        return self._to_schedule_item(s)
+
+    def delete_maintenance_schedule(self, ctx: AuthProfileContext, schedule_id: UUID) -> None:
+        s = self.schedules.get(schedule_id)
+        if not s or s["apartment_id"] != ctx.apartment_id:
+            raise NotFoundError("Preventive maintenance schedule not found")
+        del self.schedules[schedule_id]
+
+    def run_automation_cycle(self, apartment_id: UUID | None = None) -> MaintenanceRunResult:
+        now = datetime.now(UTC)
+        created = 0
+        advanced = 0
+        escalated = 0
+
+        for s in list(self.schedules.values()):
+            if apartment_id and s["apartment_id"] != apartment_id:
+                continue
+            if not s["is_active"] or s["next_run_at"] > now:
+                continue
+            step = timedelta(days=max(1, s["interval_days"]))
+            nxt = s["next_run_at"] + step
+            while nxt <= now:
+                nxt += step
+            s["last_run_at"] = now
+            s["next_run_at"] = nxt
+            advanced += 1
+
+            self._seq += 1
+            cid = uuid4()
+            row = {
+                "id": cid,
+                "complaint_code": f"PM-{now.year}-{self._seq:04d}",
+                "apartment_id": s["apartment_id"],
+                "unit_id": None,
+                "resident_id": s["created_by"],
+                "category_id": s["category_id"],
+                "title": f"[Scheduled] {s['title']}",
+                "description": s["description"],
+                "location_label": s["location_label"],
+                "priority": s["priority"],
+                "status": ComplaintStatus.PENDING,
+                "assigned_provider_id": None,
+                "completion_notes": None,
+                "is_preventive": True,
+                "schedule_id": s["id"],
+                "created_at": now,
+                "accepted_at": None,
+                "started_at": None,
+                "completed_at": None,
+                "updated_at": now,
+            }
+            self.complaints[cid] = row
+            created += 1
+            self.history.append(
+                {
+                    "id": uuid4(),
+                    "complaint_id": cid,
+                    "old_status": None,
+                    "new_status": ComplaintStatus.PENDING,
+                    "actor_id": s["created_by"],
+                    "actor_role": AppRole.ADMIN,
+                    "remarks": f"Automatic preventive maintenance task ({s['frequency'].value})",
+                    "created_at": now,
+                }
+            )
+            self._notify_providers_for_new_complaint(row, now)
+
+        thresholds = {
+            ComplaintPriority.URGENT: 30,
+            ComplaintPriority.HIGH: 120,
+            ComplaintPriority.MEDIUM: 1440,
+        }
+        for c in self.complaints.values():
+            if apartment_id and c["apartment_id"] != apartment_id:
+                continue
+            if c["status"] != ComplaintStatus.PENDING or c["assigned_provider_id"] is not None:
+                continue
+            if c.get("escalated_at") or c["priority"] not in thresholds:
+                continue
+            limit_mins = thresholds[c["priority"]]
+            if (now - c["created_at"]) < timedelta(minutes=limit_mins):
+                continue
+            c["escalated_at"] = now
+            c["updated_at"] = now
+            escalated += 1
+            for pid, p in self.profiles.items():
+                if p["apartment_id"] == c["apartment_id"] and p["role"] == AppRole.ADMIN and p["is_active"]:
+                    nid = uuid4()
+                    wait_label = f"{limit_mins // 60}h" if limit_mins >= 60 else f"{limit_mins}m"
+                    prio_label = c["priority"].value.upper()
+                    self.notifications[nid] = {
+                        "id": nid,
+                        "recipient_id": pid,
+                        "apartment_id": c["apartment_id"],
+                        "complaint_id": c["id"],
+                        "event_type": "complaint_escalated",
+                        "title": f"Escalation Alert: {prio_label} Pending",
+                        "message": (
+                            f"{c['complaint_code']} ({c['title']}) has not been accepted "
+                            f"within {wait_label}."
+                        ),
+                        "is_read": False,
+                        "read_at": None,
+                        "created_at": now,
+                    }
+
+        return MaintenanceRunResult(
+            created_complaints=created,
+            schedules_advanced=advanced,
+            escalated_complaints=escalated,
+        )

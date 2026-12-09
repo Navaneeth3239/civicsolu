@@ -3,16 +3,18 @@ import { useQuery } from '@tanstack/react-query';
 import { Megaphone, Pin } from 'lucide-react';
 import { EmptyState, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
+import { useI18n } from '../../contexts/I18nContext';
 import { mobileApi } from '../../lib/api';
 
 export const AnnouncementsPage: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
+  const { t } = useI18n();
   const query = useQuery({
     queryKey: ['announcements'],
     queryFn: () => mobileApi.getAnnouncements(),
   });
 
   return (
-    <MobileLayout title="Apartment Announcements" unreadCount={unreadCount}>
+    <MobileLayout title={t('announcementsPageTitle')} unreadCount={unreadCount}>
       {query.isLoading ? (
         <SkeletonCard count={3} />
       ) : query.isError ? (

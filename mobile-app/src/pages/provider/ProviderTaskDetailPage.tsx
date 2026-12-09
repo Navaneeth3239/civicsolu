@@ -8,10 +8,12 @@ import { StatusChip } from '@shared/components/StatusChip';
 import { StatusTimeline } from '@shared/components/StatusTimeline';
 import { ActionButton, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
+import { useI18n } from '../../contexts/I18nContext';
 import { mobileApi } from '../../lib/api';
 
 export const ProviderTaskDetailPage: React.FC<{ unreadCount: number }> = ({ unreadCount }) => {
   const { id } = useParams<{ id: string }>();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -67,7 +69,7 @@ export const ProviderTaskDetailPage: React.FC<{ unreadCount: number }> = ({ unre
         className="inline-flex items-center gap-1.5 min-h-[44px] px-2 -ml-2 text-sm font-medium text-slate-600 hover:text-[#14243A]"
       >
         <ArrowLeft className="w-4 h-4" aria-hidden />
-        Back
+        {t('back')}
       </button>
 
       {detailQuery.isLoading ? (
@@ -119,7 +121,7 @@ export const ProviderTaskDetailPage: React.FC<{ unreadCount: number }> = ({ unre
 
           {detail.status === 'accepted' && (
             <section className="bg-white border border-slate-200 rounded-[14px] p-5 shadow-sm space-y-3">
-              <h2 className="text-sm font-bold text-[#14243A]">Ready to begin work?</h2>
+              <h2 className="text-sm font-bold text-[#14243A]">{t('readyToBeginWork')}</h2>
               <input
                 type="text"
                 value={startRemarks}
@@ -133,14 +135,14 @@ export const ProviderTaskDetailPage: React.FC<{ unreadCount: number }> = ({ unre
                 onClick={() => startMutation.mutate()}
               >
                 <Play className="w-4 h-4" aria-hidden />
-                Start Work
+                {t('startWorkBtn')}
               </ActionButton>
             </section>
           )}
 
           {detail.status === 'in_progress' && (
             <section className="bg-white border border-slate-200 rounded-[14px] p-5 shadow-sm space-y-3">
-              <h2 className="text-sm font-bold text-[#14243A]">Complete Service Request</h2>
+              <h2 className="text-sm font-bold text-[#14243A]">{t('completeServiceRequest')}</h2>
               <div>
                 <label
                   htmlFor="completion-notes"
@@ -184,7 +186,7 @@ export const ProviderTaskDetailPage: React.FC<{ unreadCount: number }> = ({ unre
                   }}
                 >
                   <CheckCircle2 className="w-4 h-4" aria-hidden />
-                  Mark Completed
+                  {t('markCompletedBtn')}
                 </ActionButton>
               ) : (
                 <div className="bg-emerald-50 border border-emerald-200 rounded-[12px] p-3.5 space-y-2.5">

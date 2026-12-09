@@ -45,6 +45,14 @@ class AttachmentType(StrEnum):
     COMPLETION_PHOTO = "completion_photo"
 
 
+class RecurrenceFrequency(StrEnum):
+    WEEKLY = "weekly"
+    MONTHLY = "monthly"
+    QUARTERLY = "quarterly"
+    YEARLY = "yearly"
+    CUSTOM = "custom"
+
+
 class PaginatedResponse(BaseModel, Generic[T]):
     items: list[T]
     total: int
