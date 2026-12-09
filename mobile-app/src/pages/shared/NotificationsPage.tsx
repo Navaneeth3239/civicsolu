@@ -51,8 +51,8 @@ export const NotificationsPage: React.FC<{ unreadCount: number }> = ({ unreadCou
           {query.data.items.map((n) => (
             <article
               key={n.id}
-              className={`rounded-[12px] border p-4 shadow-sm flex items-start justify-between gap-3 ${
-                n.is_read ? 'bg-white border-slate-200' : 'bg-[#E6F4F4]/60 border-[#087F82]/30'
+              className={`g-panel p-4 flex items-start justify-between gap-3 ${
+                n.is_read ? '' : 'border-[#FFE27A]/70'
               }`}
             >
               <button
@@ -64,14 +64,14 @@ export const NotificationsPage: React.FC<{ unreadCount: number }> = ({ unreadCou
                 className="text-left flex-1 min-w-0 space-y-1"
               >
                 <div className="flex items-center gap-2">
-                  <Bell className="w-3.5 h-3.5 text-[#087F82] shrink-0" aria-hidden />
-                  <span className="text-sm font-semibold text-[#14243A]">{n.title}</span>
+                  <Bell className="w-3.5 h-3.5 text-[#B7F26B] shrink-0" aria-hidden />
+                  <span className="text-sm font-semibold text-[#F4FBEA]">{n.title}</span>
                   {!n.is_read && (
-                    <span className="w-2 h-2 rounded-full bg-[#087F82]" aria-label="Unread" />
+                    <span className="w-2 h-2 rounded-full bg-[#FFE27A]" aria-label="Unread" />
                   )}
                 </div>
-                <p className="text-xs text-slate-600">{n.message}</p>
-                <p className="text-[11px] text-slate-400 tabular-nums">
+                <p className="text-xs text-[#D5E3C2]">{n.message}</p>
+                <p className="text-[11px] text-[#D5E3C2]/75 tabular-nums">
                   {new Date(n.created_at).toLocaleString()}
                 </p>
               </button>
@@ -81,9 +81,9 @@ export const NotificationsPage: React.FC<{ unreadCount: number }> = ({ unreadCou
                   type="button"
                   onClick={() => markRead.mutate(n.id)}
                   aria-label="Mark notification as read"
-                  className="min-w-[40px] min-h-[40px] rounded-[10px] border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:text-[#087F82]"
+                  className="w-10 h-10 rounded-full border border-white/30 bg-white/15 flex items-center justify-center text-[#F4FBEA] hover:bg-white/25 shrink-0"
                 >
-                  <Check className="w-4 h-4" />
+                  <Check className="w-4 h-4 text-[#B7F26B]" />
                 </button>
               )}
             </article>

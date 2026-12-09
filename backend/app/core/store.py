@@ -1242,7 +1242,7 @@ class SupabaseDataStore:
         apt_id = str(ctx.apartment_id)
         complaints = (
             self._client.table("complaints")
-            .select("status, category_id, escalated_at, created_at, completed_at")
+            .select("*")
             .eq("apartment_id", apt_id)
             .execute()
             .data

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, Calendar, ListChecks, Megaphone, PlusCircle } from 'lucide-react';
+import { ArrowRight, Calendar, Camera, ListChecks, Megaphone } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { ActionButton, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { MobileLayout } from '../../components/MobileLayout';
@@ -31,106 +31,101 @@ export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
 
   return (
     <MobileLayout unreadCount={unreadCount}>
-      <section className="bg-[#14243A] text-white rounded-[14px] p-5 shadow-sm space-y-4">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-xs font-medium text-teal-200 uppercase tracking-wider">
-              {t('verifiedResident')}
-            </p>
-            <h1 className="text-xl font-bold mt-0.5">
-              {t('helloPrefix')} {user?.full_name.split(' ')[0]}
-            </h1>
-            {user?.unit && (
-              <p className="text-xs text-slate-300 mt-0.5">
-                {user.unit.block_name} &middot; Unit {user.unit.unit_number}
-              </p>
-            )}
-          </div>
+      {/* Poster Hero Card matching .g.hero */}
+      <section className="g-panel p-5 space-y-4">
+        <div>
+          <p className="text-[11px] font-semibold text-[#B7F26B] uppercase tracking-wider">
+            {t('verifiedResident')}
+            {user?.unit ? ` · ${user.unit.block_name} ${user.unit.unit_number}` : ''}
+          </p>
+          <h1 className="text-[26px] font-medium leading-[1.15] text-[#F4FBEA] mt-1">
+            {t('helloPrefix')} {user?.full_name.split(' ')[0]}
+          </h1>
+          <p className="text-sm text-[#D5E3C2] mt-1">{t('appTaglineTitle')}</p>
         </div>
 
-        <div className="space-y-2">
-          <ActionButton
-            fullWidth
-            onClick={() => navigate('/resident/report')}
-            className="bg-[#087F82] hover:bg-[#066669]"
-          >
-            <PlusCircle className="w-4 h-4" aria-hidden />
-            {t('reportIssueBtn')}
-          </ActionButton>
-
-          <div className="grid grid-cols-2 gap-2">
-            <ActionButton
-              variant="secondary"
-              onClick={() => navigate('/resident/complaints?scope=all')}
-              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs"
-            >
-              <ListChecks className="w-4 h-4" aria-hidden />
-              {t('allComplaintsBtn')}
-            </ActionButton>
-            <ActionButton
-              variant="secondary"
-              onClick={() => navigate('/resident/calendar')}
-              className="bg-white/10 text-white border-white/20 hover:bg-white/20 text-xs"
-            >
-              <Calendar className="w-4 h-4" aria-hidden />
-              {t('maintenanceCalendarBtn')}
-            </ActionButton>
-          </div>
-        </div>
+        <ActionButton
+          fullWidth
+          onClick={() => navigate('/resident/report')}
+          className="g-cta"
+        >
+          <Camera className="w-5 h-5" aria-hidden />
+          {t('reportIssueBtn')}
+        </ActionButton>
       </section>
 
+      {/* 2-Column Glass Shortcut Tiles matching .cats */}
+      <section className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => navigate('/resident/complaints?scope=all')}
+          className="g-card p-3.5 text-left flex items-center gap-2.5 hover:bg-white/15 transition-colors"
+        >
+          <ListChecks className="w-5 h-5 text-[#B7F26B] shrink-0" aria-hidden />
+          <span className="text-sm font-medium text-[#F4FBEA] truncate">{t('allComplaintsBtn')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate('/resident/calendar')}
+          className="g-card p-3.5 text-left flex items-center gap-2.5 hover:bg-white/15 transition-colors"
+        >
+          <Calendar className="w-5 h-5 text-[#B7F26B] shrink-0" aria-hidden />
+          <span className="text-sm font-medium text-[#F4FBEA] truncate">
+            {t('maintenanceCalendarBtn')}
+          </span>
+        </button>
+      </section>
+
+      {/* Glass Summary Tiles */}
       <section aria-label="Complaint summary" className="grid grid-cols-3 gap-2.5">
         {[
-          { label: t('pendingLabel'), value: pendingCount, color: 'text-amber-700' },
-          { label: t('activeLabel'), value: activeCount, color: 'text-blue-700' },
-          { label: t('completedLabel'), value: completedCount, color: 'text-emerald-700' },
+          { label: t('pendingLabel'), value: pendingCount, color: 'text-[#FFE27A]' },
+          { label: t('activeLabel'), value: activeCount, color: 'text-sky-200' },
+          { label: t('completedLabel'), value: completedCount, color: 'text-[#B7F26B]' },
         ].map((stat) => (
-          <div
-            key={stat.label}
-            className="bg-white border border-slate-200 rounded-[12px] p-3 text-center shadow-sm"
-          >
+          <div key={stat.label} className="g-card p-3 text-center">
             <div className={`text-xl font-bold tabular-nums ${stat.color}`}>{stat.value}</div>
-            <div className="text-xs font-medium text-slate-600 mt-0.5">{stat.label}</div>
+            <div className="text-xs font-medium text-[#D5E3C2] mt-0.5">{stat.label}</div>
           </div>
         ))}
       </section>
 
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-[#14243A] uppercase tracking-wide">
+      {/* Announcements Glass Panel */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-xs font-semibold text-[#D5E3C2] uppercase tracking-wider">
             {t('announcementsTitle')}
           </h2>
-          <Link to="/resident/announcements" className="text-xs font-semibold text-[#087F82]">
+          <Link to="/resident/announcements" className="text-xs font-semibold text-[#B7F26B]">
             {t('viewAll')}
           </Link>
         </div>
         {announcementsQuery.isLoading ? (
           <SkeletonCard count={1} />
         ) : announcementsQuery.data?.items.length ? (
-          <div className="bg-white border border-slate-200 rounded-[12px] p-4 shadow-sm space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-semibold text-[#087F82]">
+          <div className="g-card p-4 space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#FFE27A]">
               <Megaphone className="w-4 h-4" aria-hidden />
               <span>{announcementsQuery.data.items[0].title}</span>
             </div>
-            <p className="text-xs text-slate-600 line-clamp-2">
+            <p className="text-xs text-[#D5E3C2] line-clamp-2">
               {announcementsQuery.data.items[0].content}
             </p>
           </div>
         ) : (
-          <div className="bg-white border border-slate-200 rounded-[12px] p-3.5 text-xs text-slate-500">
-            {t('noAnnouncements')}
-          </div>
+          <div className="g-card p-3.5 text-xs text-[#D5E3C2]">{t('noAnnouncements')}</div>
         )}
       </section>
 
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-[#14243A] uppercase tracking-wide">
+      {/* Recent Complaints */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-xs font-semibold text-[#D5E3C2] uppercase tracking-wider">
             {t('recentComplaintsTitle')}
           </h2>
           <Link
             to="/resident/complaints?scope=all"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#087F82]"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#B7F26B]"
           >
             {t('allComplaintsBtn')} <ArrowRight className="w-3.5 h-3.5" aria-hidden />
           </Link>
@@ -144,7 +139,7 @@ export const ResidentHomePage: React.FC<{ unreadCount: number }> = ({ unreadCoun
             onRetry={() => complaintsQuery.refetch()}
           />
         ) : items.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-[12px] p-5 text-center text-sm text-slate-600">
+          <div className="g-card p-5 text-center text-sm text-[#D5E3C2]">
             {t('noComplaintsYet')}
           </div>
         ) : (

@@ -69,14 +69,14 @@ export const ResidentComplaintsPage: React.FC<{ unreadCount: number }> = ({ unre
     >
       <div className="space-y-3">
         {/* My Complaints vs All Complaints Toggle */}
-        <div className="grid grid-cols-2 gap-2 bg-slate-200/70 p-1 rounded-[12px]" role="tablist">
+        <div className="g-card p-1.5 grid grid-cols-2 gap-1.5 rounded-full" role="tablist">
           <button
             type="button"
             role="tab"
             aria-selected={scope === 'mine'}
             onClick={() => switchScope('mine')}
-            className={`min-h-[40px] rounded-[10px] text-xs font-semibold transition-colors ${
-              scope === 'mine' ? 'bg-white text-[#14243A] shadow-sm' : 'text-slate-600'
+            className={`min-h-[40px] rounded-full text-xs font-semibold transition-colors ${
+              scope === 'mine' ? 'bg-[#FFE27A] text-[#2B2200]' : 'text-[#D5E3C2] hover:bg-white/10'
             }`}
           >
             {t('myComplaintsTab')}
@@ -86,24 +86,22 @@ export const ResidentComplaintsPage: React.FC<{ unreadCount: number }> = ({ unre
             role="tab"
             aria-selected={scope === 'all'}
             onClick={() => switchScope('all')}
-            className={`min-h-[40px] rounded-[10px] text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
-              scope === 'all' ? 'bg-white text-[#14243A] shadow-sm' : 'text-slate-600'
+            className={`min-h-[40px] rounded-full text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
+              scope === 'all' ? 'bg-[#FFE27A] text-[#2B2200]' : 'text-[#D5E3C2] hover:bg-white/10'
             }`}
           >
-            <Users className="w-3.5 h-3.5 text-[#087F82]" aria-hidden />
+            <Users className="w-3.5 h-3.5" aria-hidden />
             {t('allComplaintsBtn')}
           </button>
         </div>
 
         {scope === 'all' && (
-          <div className="bg-[#E6F4F4] border border-[#087F82]/25 rounded-[12px] px-3.5 py-2.5 text-xs text-[#14243A]">
-            {t('sharedIssueHint')}
-          </div>
+          <div className="g-card px-4 py-2.5 text-xs text-[#D5E3C2]">{t('sharedIssueHint')}</div>
         )}
 
         <div className="relative">
           <Search
-            className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
+            className="w-4 h-4 text-[#D5E3C2] absolute left-3.5 top-1/2 -translate-y-1/2"
             aria-hidden
           />
           <input
@@ -112,7 +110,7 @@ export const ResidentComplaintsPage: React.FC<{ unreadCount: number }> = ({ unre
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('searchPlaceholder')}
             aria-label={t('searchPlaceholder')}
-            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-[10px] border border-slate-300 bg-white text-sm focus:border-[#087F82] focus:outline-none"
+            className="g-input w-full min-h-[44px] pl-10 pr-4 py-2 text-sm"
           />
         </div>
 
@@ -126,10 +124,10 @@ export const ResidentComplaintsPage: React.FC<{ unreadCount: number }> = ({ unre
                 role="tab"
                 aria-selected={active}
                 onClick={() => setStatusFilter(f.value)}
-                className={`min-h-[38px] px-3.5 rounded-[10px] text-xs font-semibold whitespace-nowrap border transition-colors ${
+                className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold whitespace-nowrap border transition-colors ${
                   active
-                    ? 'bg-[#14243A] text-white border-[#14243A]'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-[#B7F26B] text-[#173300] border-[#B7F26B]'
+                    : 'bg-white/10 text-[#D5E3C2] border-white/25 hover:bg-white/20'
                 }`}
               >
                 {f.label}
@@ -176,10 +174,10 @@ export const ResidentComplaintsPage: React.FC<{ unreadCount: number }> = ({ unre
                           type="button"
                           disabled={votingId === item.id}
                           onClick={() => meTooMutation.mutate(item.id)}
-                          className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-[10px] text-xs font-semibold border transition-colors ${
+                          className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 rounded-full text-xs font-semibold border transition-colors ${
                             item.has_me_too
-                              ? 'bg-[#087F82] text-white border-[#087F82]'
-                              : 'bg-slate-50 text-[#14243A] border-slate-200 hover:border-[#087F82]'
+                              ? 'bg-[#B7F26B] text-[#173300] border-[#B7F26B]'
+                              : 'bg-white/15 text-[#F4FBEA] border-white/30 hover:bg-white/25'
                           }`}
                         >
                           <ThumbsUp className="w-3.5 h-3.5" aria-hidden />

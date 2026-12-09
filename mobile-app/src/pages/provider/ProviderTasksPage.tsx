@@ -33,14 +33,14 @@ export const ProviderTasksPage: React.FC<{ unreadCount: number }> = ({ unreadCou
 
   return (
     <MobileLayout title={t('myAssignedTasksTitle')} unreadCount={unreadCount}>
-      <div className="grid grid-cols-2 gap-2 bg-slate-200/70 p-1 rounded-[12px]" role="tablist">
+      <div className="g-card grid grid-cols-2 gap-1.5 p-1.5 rounded-full" role="tablist">
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'active'}
           onClick={() => setTab('active')}
-          className={`min-h-[40px] rounded-[10px] text-sm font-semibold transition-colors ${
-            tab === 'active' ? 'bg-white text-[#14243A] shadow-sm' : 'text-slate-600'
+          className={`min-h-[40px] rounded-full text-sm font-semibold transition-colors ${
+            tab === 'active' ? 'bg-[#FFE27A] text-[#2B2200]' : 'text-[#D5E3C2]'
           }`}
         >
           {t('activeLabel')} ({items.filter((i) => i.status !== 'completed').length})
@@ -50,8 +50,8 @@ export const ProviderTasksPage: React.FC<{ unreadCount: number }> = ({ unreadCou
           role="tab"
           aria-selected={tab === 'completed'}
           onClick={() => setTab('completed')}
-          className={`min-h-[40px] rounded-[10px] text-sm font-semibold transition-colors ${
-            tab === 'completed' ? 'bg-white text-[#14243A] shadow-sm' : 'text-slate-600'
+          className={`min-h-[40px] rounded-full text-sm font-semibold transition-colors ${
+            tab === 'completed' ? 'bg-[#B7F26B] text-[#173300]' : 'text-[#D5E3C2]'
           }`}
         >
           {t('completedLabel')} ({items.filter((i) => i.status === 'completed').length})

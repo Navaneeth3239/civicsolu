@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { CivicSoluLogo } from '@shared/components/CivicSoluLogo';
 import { ActionButton, ErrorState, SkeletonCard } from '@shared/components/StateViews';
 import { mobileApi } from '../../lib/api';
 
@@ -93,26 +92,28 @@ export const ProviderSignupPage: React.FC = () => {
   const metaError = apartmentsQuery.error || categoriesQuery.error;
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] max-w-md mx-auto px-5 py-6 safe-top safe-bottom border-x border-slate-200/70 flex flex-col">
-      <div className="flex items-center justify-between">
+    <div className="min-h-screen max-w-[420px] mx-auto px-4 py-6 safe-top safe-bottom flex flex-col gap-3 g-app">
+      <div className="g-panel px-4 py-2.5 flex items-center justify-between">
         <button
           type="button"
           onClick={() => navigate('/login/provider')}
-          className="inline-flex items-center gap-1.5 min-h-[44px] px-2 -ml-2 text-sm font-medium text-slate-600 hover:text-[#14243A]"
+          className="inline-flex items-center gap-1.5 min-h-[40px] text-sm font-medium text-[#D5E3C2] hover:text-[#F4FBEA]"
         >
-          <ArrowLeft className="w-4 h-4" aria-hidden />
+          <ArrowLeft className="w-4 h-4 text-[#B7F26B]" aria-hidden />
           Back to Sign In
         </button>
-        <CivicSoluLogo size="sm" />
+        <span className="font-display text-lg font-medium text-[#F4FBEA]">
+          Civic<span className="text-[#B7F26B]">Solu</span>
+        </span>
       </div>
 
-      <div className="mt-5 bg-white border border-slate-200 rounded-[14px] p-6 shadow-sm space-y-5">
+      <div className="g-panel p-6 space-y-5">
         <div>
-          <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-[10px] mb-2 bg-[#14243A] text-white">
+          <span className="inline-block text-[11px] font-semibold uppercase tracking-wider px-3 py-1 rounded-full mb-2 bg-[#FFE27A] text-[#2B2200]">
             Service Provider Registration
           </span>
-          <h1 className="text-xl font-bold text-[#14243A]">Create Provider Account</h1>
-          <p className="text-sm text-slate-600 mt-1">
+          <h1 className="text-xl font-medium text-[#F4FBEA]">Create Provider Account</h1>
+          <p className="text-sm text-[#D5E3C2] mt-1">
             Register your service technician profile. An apartment administrator will verify and
             approve your account before you can accept jobs.
           </p>

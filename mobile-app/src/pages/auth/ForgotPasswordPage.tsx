@@ -35,19 +35,24 @@ export const ForgotPasswordPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] max-w-md mx-auto px-5 py-6 safe-top safe-bottom border-x border-slate-200/70">
-      <button
-        type="button"
-        onClick={() => navigate(-1)}
-        className="inline-flex items-center gap-1.5 min-h-[44px] px-2 -ml-2 text-sm font-medium text-slate-600 hover:text-[#14243A]"
-      >
-        <ArrowLeft className="w-4 h-4" aria-hidden />
-        Back
-      </button>
+    <div className="min-h-screen max-w-[420px] mx-auto px-4 py-6 safe-top safe-bottom flex flex-col gap-3 g-app">
+      <div className="g-panel px-4 py-2.5 flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="inline-flex items-center gap-1.5 min-h-[40px] text-sm font-medium text-[#D5E3C2] hover:text-[#F4FBEA]"
+        >
+          <ArrowLeft className="w-4 h-4 text-[#B7F26B]" aria-hidden />
+          Back
+        </button>
+        <span className="font-display text-lg font-medium text-[#F4FBEA]">
+          Civic<span className="text-[#B7F26B]">Solu</span>
+        </span>
+      </div>
 
-      <div className="mt-6 bg-white border border-slate-200 rounded-[14px] p-6 shadow-sm space-y-4">
-        <h1 className="text-xl font-bold text-[#14243A]">Reset Password</h1>
-        <p className="text-sm text-slate-600">
+      <div className="g-panel p-6 space-y-4">
+        <h1 className="text-xl font-medium text-[#F4FBEA]">Reset Password</h1>
+        <p className="text-sm text-[#D5E3C2]">
           Enter your registered email and we will send a password recovery link.
         </p>
 

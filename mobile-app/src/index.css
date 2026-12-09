@@ -3,3 +3,270 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+:root {
+  --ink: #f4fbea;
+  --ink-2: #d5e3c2;
+  --glass: rgba(18, 32, 14, 0.42);
+  --glass-strong: rgba(14, 26, 11, 0.64);
+  --glass-hi: rgba(255, 255, 255, 0.16);
+  --edge: rgba(255, 255, 255, 0.36);
+  --edge-soft: rgba(255, 255, 255, 0.22);
+  --sun: #ffe27a;
+  --sun-ink: #2b2200;
+  --leaf: #b7f26b;
+  --leaf-ink: #173300;
+  --deep: #0e1a0b;
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  background: var(--deep) url('/images/mobile-bg.jpg') center / cover fixed no-repeat;
+  color: var(--ink);
+  font: 15px/1.5 'Inter', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(183, 242, 107, 0.12), transparent 45%),
+    radial-gradient(circle at 85% 20%, rgba(255, 226, 122, 0.12), transparent 40%),
+    linear-gradient(180deg, rgba(8, 16, 6, 0.28), rgba(8, 16, 6, 0.62));
+  pointer-events: none;
+  z-index: 0;
+}
+
+#root {
+  position: relative;
+  z-index: 1;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: 'Space Grotesk', 'Inter', system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Glassmorphism Poster Panels */
+.g-panel {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(18, 32, 14, 0.48) 100%);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  backdrop-filter: blur(18px) saturate(145%);
+  box-shadow:
+    0 14px 34px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.g-card {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.g-pill-nav {
+  background: rgba(14, 26, 11, 0.62);
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.g-cta {
+  border-radius: 999px !important;
+  background: linear-gradient(135deg, #ffe27a 0%, #ffd24d 100%) !important;
+  color: var(--sun-ink) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  font-weight: 600 !important;
+  box-shadow:
+    0 8px 22px rgba(255, 226, 122, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.g-cta:hover {
+  filter: brightness(1.04);
+}
+
+.g-btn-secondary {
+  border-radius: 999px !important;
+  background: var(--glass-hi) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--edge) !important;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+
+.g-btn-secondary:hover {
+  background: rgba(255, 255, 255, 0.24) !important;
+}
+
+.g-input {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.32) !important;
+  color: var(--ink) !important;
+  border-radius: 14px !important;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.g-input::placeholder {
+  color: rgba(213, 227, 194, 0.68) !important;
+}
+
+.g-input:focus {
+  border-color: var(--leaf) !important;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(183, 242, 107, 0.28);
+}
+
+.g-input option {
+  background: #142410;
+  color: var(--ink);
+}
+
+/* Adapt shared state views & timelines smoothly inside glass containers */
+.g-app :focus-visible {
+  outline: 2px solid var(--leaf);
+  outline-offset: 2px;
+}
+
+.g-app .bg-white {
+  background: var(--glass) !important;
+  border-color: var(--edge) !important;
+  color: var(--ink) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+}
+
+.g-app .bg-slate-50,
+.g-app .bg-slate-100,
+.g-app .bg-slate-200\/70 {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+}
+
+.g-app .text-\[\#14243A\],
+.g-app .text-\[\#0F172A\],
+.g-app .text-slate-900,
+.g-app .text-slate-800 {
+  color: var(--ink) !important;
+}
+
+.g-app .text-slate-700,
+.g-app .text-slate-600,
+.g-app .text-slate-500,
+.g-app .text-slate-400 {
+  color: var(--ink-2) !important;
+}
+
+.g-app .text-\[\#087F82\] {
+  color: var(--leaf) !important;
+}
+
+.g-app .border-slate-100,
+.g-app .border-slate-200,
+.g-app .border-slate-300 {
+  border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+.g-app input:not([type='checkbox']):not([type='radio']):not([type='file']),
+.g-app select,
+.g-app textarea {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  color: var(--ink) !important;
+  border-radius: 14px;
+}
+
+.g-app input::placeholder,
+.g-app textarea::placeholder {
+  color: rgba(213, 227, 194, 0.68) !important;
+}
+
+.g-app select option {
+  background: #142410;
+  color: var(--ink);
+}
+
+.g-app button.bg-\[\#087F82\] {
+  border-radius: 999px !important;
+  background: linear-gradient(135deg, #ffe27a 0%, #ffd24d 100%) !important;
+  color: var(--sun-ink) !important;
+  border: 1px solid rgba(255, 255, 255, 0.45) !important;
+  box-shadow:
+    0 8px 22px rgba(255, 226, 122, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.g-app button.bg-\[\#087F82\]:hover {
+  filter: brightness(1.04);
+}
+
+.g-app button.border-slate-300.bg-white {
+  border-radius: 999px !important;
+  background: var(--glass-hi) !important;
+  color: var(--ink) !important;
+  border-color: var(--edge) !important;
+}
+
+.g-app .bg-amber-50,
+.g-app .bg-amber-100 {
+  background: rgba(255, 226, 122, 0.18) !important;
+  border-color: rgba(255, 226, 122, 0.48) !important;
+  color: #ffe27a !important;
+}
+
+.g-app .bg-emerald-50,
+.g-app .bg-emerald-100 {
+  background: rgba(183, 242, 107, 0.2) !important;
+  border-color: rgba(183, 242, 107, 0.48) !important;
+  color: #d9ffad !important;
+}
+
+.g-app .bg-red-50,
+.g-app .bg-red-100 {
+  background: rgba(248, 113, 113, 0.2) !important;
+  border-color: rgba(248, 113, 113, 0.48) !important;
+  color: #fecaca !important;
+}
+
+.g-app .text-red-700,
+.g-app .text-red-800,
+.g-app .text-red-900 {
+  color: #fecaca !important;
+}
+
+.g-app .text-amber-700,
+.g-app .text-amber-800,
+.g-app .text-amber-900 {
+  color: #ffe27a !important;
+}
+
+.g-app .text-emerald-700,
+.g-app .text-emerald-800,
+.g-app .text-emerald-900,
+.g-app .text-emerald-950 {
+  color: #b7f26b !important;
+}
+
+.g-app .text-blue-700,
+.g-app .text-indigo-700 {
+  color: #93c5fd !important;
+}

@@ -35,9 +35,11 @@ const queryClient = new QueryClient({
 });
 
 const SplashScreen: React.FC = () => (
-  <div className="min-h-screen bg-[#F5F7FA] flex flex-col items-center justify-center max-w-md mx-auto gap-4">
-    <CivicSoluLogo size="lg" showTagline />
-    <div className="w-8 h-8 border-2 border-[#087F82] border-t-transparent rounded-full animate-spin" />
+  <div className="min-h-screen flex flex-col items-center justify-center max-w-[420px] mx-auto px-4 gap-4 g-app">
+    <div className="g-panel p-8 flex flex-col items-center gap-4 w-full text-center">
+      <CivicSoluLogo variant="light" size="lg" showTagline />
+      <div className="w-8 h-8 border-2 border-[#B7F26B] border-t-transparent rounded-full animate-spin" />
+    </div>
   </div>
 );
 

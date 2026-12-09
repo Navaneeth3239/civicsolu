@@ -45,30 +45,30 @@ export const ProfilePage: React.FC<{
 
   return (
     <MobileLayout title={t('profileTitle')} unreadCount={unreadCount}>
-      <section className="bg-white border border-slate-200 rounded-[14px] p-5 shadow-sm space-y-4">
+      <section className="g-panel p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-bold text-[#14243A]">{user.full_name}</h2>
-            <p className="text-xs font-semibold uppercase tracking-wider text-[#087F82]">
+            <h2 className="text-lg font-medium text-[#F4FBEA]">{user.full_name}</h2>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#B7F26B]">
               {user.role === 'resident' ? t('verifiedResident') : t('approvedProvider')}
             </p>
           </div>
-          <ShieldCheck className="w-6 h-6 text-[#087F82]" aria-hidden />
+          <ShieldCheck className="w-6 h-6 text-[#B7F26B]" aria-hidden />
         </div>
 
-        <dl className="space-y-2.5 pt-2 border-t border-slate-100 text-sm">
-          <div className="flex items-center gap-2.5 text-slate-700">
-            <Mail className="w-4 h-4 text-slate-400 shrink-0" aria-hidden />
+        <dl className="space-y-2.5 pt-2 border-t border-white/20 text-sm">
+          <div className="flex items-center gap-2.5 text-[#F4FBEA]">
+            <Mail className="w-4 h-4 text-[#B7F26B] shrink-0" aria-hidden />
             <dd className="truncate">{user.email}</dd>
           </div>
           {user.phone && (
-            <div className="flex items-center gap-2.5 text-slate-700">
-              <Phone className="w-4 h-4 text-slate-400 shrink-0" aria-hidden />
+            <div className="flex items-center gap-2.5 text-[#F4FBEA]">
+              <Phone className="w-4 h-4 text-[#B7F26B] shrink-0" aria-hidden />
               <dd>{user.phone}</dd>
             </div>
           )}
-          <div className="flex items-center gap-2.5 text-slate-700">
-            <Building2 className="w-4 h-4 text-slate-400 shrink-0" aria-hidden />
+          <div className="flex items-center gap-2.5 text-[#D5E3C2]">
+            <Building2 className="w-4 h-4 text-[#FFE27A] shrink-0" aria-hidden />
             <dd>
               {user.apartment.name}
               {user.unit ? ` · ${user.unit.block_name}, Unit ${user.unit.unit_number}` : ''}
@@ -77,26 +77,26 @@ export const ProfilePage: React.FC<{
         </dl>
 
         {user.role === 'service_provider' && (
-          <div className="pt-2 border-t border-slate-100 space-y-3">
-            <div className="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-[10px] px-3 py-2.5">
-              <span className="text-xs font-semibold text-slate-600">{t('serviceRatingLabel')}</span>
-              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#14243A] tabular-nums">
-                <Star className="w-4 h-4 fill-amber-400 text-amber-500" aria-hidden />
+          <div className="pt-2 border-t border-white/20 space-y-3">
+            <div className="flex items-center justify-between bg-white/10 border border-white/25 rounded-[14px] px-3 py-2.5">
+              <span className="text-xs font-semibold text-[#D5E3C2]">{t('serviceRatingLabel')}</span>
+              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#FFE27A] tabular-nums">
+                <Star className="w-4 h-4 fill-[#FFE27A] text-[#FFE27A]" aria-hidden />
                 {user.average_rating ? `${user.average_rating.toFixed(1)} / 5` : 'No ratings yet'}
                 {user.rating_count ? (
-                  <span className="text-xs font-normal text-slate-500">({user.rating_count})</span>
+                  <span className="text-xs font-normal text-[#D5E3C2]">({user.rating_count})</span>
                 ) : null}
               </span>
             </div>
             <div className="space-y-2">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#D5E3C2]">
                 {t('authorizedCategoriesLabel')}
               </h3>
               <div className="flex flex-wrap gap-1.5">
                 {user.eligible_categories.map((cat) => (
                   <span
                     key={cat.id}
-                    className="text-xs font-medium bg-slate-100 border border-slate-200 rounded-[8px] px-2.5 py-1 text-[#14243A]"
+                    className="text-xs font-medium bg-white/15 border border-white/25 rounded-full px-3 py-1 text-[#F4FBEA]"
                   >
                     {cat.name}
                   </span>
@@ -107,39 +107,39 @@ export const ProfilePage: React.FC<{
         )}
       </section>
 
-      {/* Language Editor Card */}
-      <section className="bg-white border border-slate-200 rounded-[14px] p-4 shadow-sm space-y-3">
+      {/* Language Editor, Push Alerts & Calendar Card */}
+      <section className="g-panel p-4 space-y-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-[10px] bg-[#E6F4F4] text-[#087F82] flex items-center justify-center shrink-0">
+            <div className="w-9 h-9 rounded-full bg-[#B7F26B]/20 border border-[#B7F26B]/40 text-[#B7F26B] flex items-center justify-center shrink-0">
               <Globe className="w-4 h-4" aria-hidden />
             </div>
             <div>
-              <p className="text-xs font-semibold text-slate-500">{t('languageLabel')}</p>
-              <p className="text-sm font-bold text-[#14243A]">
+              <p className="text-xs font-medium text-[#D5E3C2]">{t('languageLabel')}</p>
+              <p className="text-sm font-semibold text-[#F4FBEA]">
                 {currentLangMeta.nativeLabel} ({currentLangMeta.label})
               </p>
             </div>
           </div>
-          <ActionButton
-            variant="secondary"
+          <button
+            type="button"
             onClick={() => setLangModalOpen(true)}
             data-testid="language-editor-button"
+            className="g-btn-secondary min-h-[38px] px-3.5 text-xs font-semibold"
           >
             {t('languageEditorBtn')}
-          </ActionButton>
+          </button>
         </div>
 
-        {/* Push Notifications Status & Enable */}
         {onEnablePush && (
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
+          <div className="pt-3 border-t border-white/20 flex items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-[10px] bg-slate-100 text-[#14243A] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-[#FFE27A]/20 border border-[#FFE27A]/40 text-[#FFE27A] flex items-center justify-center shrink-0">
                 <BellRing className="w-4 h-4" aria-hidden />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-[#14243A]">{t('pushAlertsTitle')}</p>
-                <p className="text-[11px] text-slate-600">
+                <p className="text-xs font-semibold text-[#F4FBEA]">{t('pushAlertsTitle')}</p>
+                <p className="text-[11px] text-[#D5E3C2]">
                   {pushPermission === 'granted'
                     ? t('pushAlertsEnabled')
                     : pushPermission === 'denied'
@@ -149,54 +149,56 @@ export const ProfilePage: React.FC<{
               </div>
             </div>
             {pushPermission !== 'granted' && pushPermission !== 'unsupported' && (
-              <ActionButton onClick={() => void onEnablePush()} className="shrink-0">
+              <ActionButton onClick={() => void onEnablePush()} className="g-cta shrink-0 text-xs">
                 {t('pushAlertsEnableBtn')}
               </ActionButton>
             )}
           </div>
         )}
 
-        {/* Preventive Maintenance Calendar Link */}
-        <div className="pt-3 border-t border-slate-100">
-          <ActionButton variant="secondary" fullWidth onClick={() => navigate(calendarPath)}>
-            <Calendar className="w-4 h-4" aria-hidden />
+        <div className="pt-3 border-t border-white/20">
+          <button
+            type="button"
+            onClick={() => navigate(calendarPath)}
+            className="g-btn-secondary w-full min-h-[42px] px-4 flex items-center justify-center gap-2 text-xs font-semibold"
+          >
+            <Calendar className="w-4 h-4 text-[#B7F26B]" aria-hidden />
             {t('maintenanceCalendarBtn')}
-          </ActionButton>
+          </button>
         </div>
       </section>
 
-      <ActionButton
-        variant="secondary"
-        fullWidth
-        loading={signingOut}
+      <button
+        type="button"
+        disabled={signingOut}
         onClick={handleSignOut}
-        className="text-red-700 border-red-200 hover:bg-red-50"
+        className="w-full min-h-[44px] px-4 rounded-full bg-red-500/20 border border-red-300/45 text-red-100 hover:bg-red-500/30 flex items-center justify-center gap-2 text-sm font-semibold"
       >
         <LogOut className="w-4 h-4" aria-hidden />
         {t('signOut')}
-      </ActionButton>
+      </button>
 
-      {/* Language Editor Modal */}
+      {/* Glass Language Selector Modal */}
       {langModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-sm p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="lang-dialog-title"
         >
-          <div className="bg-white border border-slate-200 rounded-[16px] max-w-sm w-full p-5 shadow-xl space-y-4">
+          <div className="g-panel max-w-sm w-full p-5 space-y-4">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 id="lang-dialog-title" className="text-base font-bold text-[#14243A]">
+                <h2 id="lang-dialog-title" className="text-base font-medium text-[#F4FBEA]">
                   {t('chooseLanguageTitle')}
                 </h2>
-                <p className="text-xs text-slate-600 mt-0.5">{t('chooseLanguageDesc')}</p>
+                <p className="text-xs text-[#D5E3C2] mt-0.5">{t('chooseLanguageDesc')}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setLangModalOpen(false)}
                 aria-label={t('close')}
-                className="w-9 h-9 rounded-[8px] flex items-center justify-center text-slate-500 hover:bg-slate-100"
+                className="w-9 h-9 rounded-full flex items-center justify-center bg-white/15 border border-white/30 text-[#F4FBEA]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -213,17 +215,17 @@ export const ProfilePage: React.FC<{
                       setLanguage(lang.code);
                       setLangModalOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between px-4 py-3 rounded-[12px] border text-left transition-colors ${
+                    className={`w-full flex items-center justify-between px-4 py-3 rounded-[16px] border text-left transition-colors ${
                       selected
-                        ? 'bg-[#E6F4F4] border-[#087F82] text-[#14243A]'
-                        : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
+                        ? 'bg-[#B7F26B]/20 border-[#B7F26B] text-[#F4FBEA]'
+                        : 'bg-white/10 border-white/25 hover:bg-white/20 text-[#D5E3C2]'
                     }`}
                   >
                     <div>
-                      <div className="text-sm font-bold">{lang.nativeLabel}</div>
-                      <div className="text-xs text-slate-500">{lang.label}</div>
+                      <div className="text-sm font-semibold text-[#F4FBEA]">{lang.nativeLabel}</div>
+                      <div className="text-xs text-[#D5E3C2]">{lang.label}</div>
                     </div>
-                    {selected && <Check className="w-4 h-4 text-[#087F82]" aria-hidden />}
+                    {selected && <Check className="w-4 h-4 text-[#B7F26B]" aria-hidden />}
                   </button>
                 );
               })}

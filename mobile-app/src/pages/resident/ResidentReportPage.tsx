@@ -123,10 +123,7 @@ export const ResidentReportPage: React.FC<{ unreadCount: number }> = ({ unreadCo
           onRetry={() => categoriesQuery.refetch()}
         />
       ) : (
-        <form
-          onSubmit={handleSubmit}
-          className="bg-white border border-slate-200 rounded-[14px] p-5 shadow-sm space-y-4"
-        >
+        <form onSubmit={handleSubmit} className="g-panel p-5 space-y-4">
           {formError && (
             <div
               role="alert"

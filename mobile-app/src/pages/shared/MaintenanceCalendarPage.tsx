@@ -18,12 +18,12 @@ export const MaintenanceCalendarPage: React.FC<{ unreadCount: number }> = ({ unr
 
   return (
     <MobileLayout title={t('calendarTitle')} unreadCount={unreadCount}>
-      <section className="bg-[#14243A] text-white rounded-[14px] p-4 shadow-sm space-y-1">
-        <div className="flex items-center gap-2 text-xs font-semibold text-teal-200 uppercase tracking-wider">
+      <section className="g-panel p-4 space-y-1">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#B7F26B] uppercase tracking-wider">
           <Calendar className="w-4 h-4" aria-hidden />
           {t('preventiveTag')}
         </div>
-        <p className="text-xs text-slate-200 leading-relaxed">{t('calendarSubtitle')}</p>
+        <p className="text-xs text-[#D5E3C2] leading-relaxed">{t('calendarSubtitle')}</p>
       </section>
 
       {query.isLoading ? (
@@ -37,15 +37,12 @@ export const MaintenanceCalendarPage: React.FC<{ unreadCount: number }> = ({ unr
           {schedules.map((s) => {
             const dueDate = new Date(s.next_run_at);
             return (
-              <article
-                key={s.id}
-                className="bg-white border border-slate-200 rounded-[14px] p-4 shadow-sm flex items-start gap-3.5"
-              >
-                <div className="w-14 shrink-0 rounded-[12px] bg-[#E6F4F4] border border-[#087F82]/20 py-2 text-center">
-                  <div className="text-[10px] font-bold uppercase text-[#087F82]">
+              <article key={s.id} className="g-panel p-4 flex items-start gap-3.5">
+                <div className="w-14 shrink-0 rounded-[14px] bg-[#FFE27A]/20 border border-[#FFE27A]/45 py-2 text-center">
+                  <div className="text-[10px] font-bold uppercase text-[#FFE27A]">
                     {dueDate.toLocaleString(undefined, { month: 'short' })}
                   </div>
-                  <div className="text-xl font-bold text-[#14243A] tabular-nums leading-tight">
+                  <div className="text-xl font-bold text-[#F4FBEA] tabular-nums leading-tight">
                     {dueDate.getDate()}
                   </div>
                 </div>

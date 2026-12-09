@@ -56,10 +56,10 @@ export const ProviderRequestsPage: React.FC<{ unreadCount: number }> = ({ unread
           <button
             type="button"
             onClick={() => setSelectedCategory('')}
-            className={`min-h-[38px] px-3 rounded-[10px] text-xs font-semibold border whitespace-nowrap ${
+            className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold border whitespace-nowrap ${
               selectedCategory === ''
-                ? 'bg-[#14243A] text-white border-[#14243A]'
-                : 'bg-white text-slate-700 border-slate-200'
+                ? 'bg-[#B7F26B] text-[#173300] border-[#B7F26B]'
+                : 'bg-white/10 text-[#D5E3C2] border-white/25'
             }`}
           >
             {t('allEligible')}
@@ -69,10 +69,10 @@ export const ProviderRequestsPage: React.FC<{ unreadCount: number }> = ({ unread
               key={cat.id}
               type="button"
               onClick={() => setSelectedCategory(cat.id)}
-              className={`min-h-[38px] px-3 rounded-[10px] text-xs font-semibold border whitespace-nowrap ${
+              className={`min-h-[36px] px-3.5 rounded-full text-xs font-semibold border whitespace-nowrap ${
                 selectedCategory === cat.id
-                  ? 'bg-[#14243A] text-white border-[#14243A]'
-                  : 'bg-white text-slate-700 border-slate-200'
+                  ? 'bg-[#B7F26B] text-[#173300] border-[#B7F26B]'
+                  : 'bg-white/10 text-[#D5E3C2] border-white/25'
               }`}
             >
               {cat.name}
@@ -84,7 +84,7 @@ export const ProviderRequestsPage: React.FC<{ unreadCount: number }> = ({ unread
           type="button"
           onClick={() => availableQuery.refetch()}
           aria-label="Refresh available requests"
-          className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-[10px] bg-white border border-slate-200 text-slate-600 hover:text-[#14243A] shrink-0"
+          className="w-10 h-10 rounded-full flex items-center justify-center bg-white/15 border border-white/30 text-[#F4FBEA] hover:bg-white/25 shrink-0"
         >
           <RefreshCw
             className={`w-4 h-4 ${availableQuery.isFetching ? 'animate-spin' : ''}`}
