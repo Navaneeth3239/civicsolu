@@ -54,9 +54,16 @@ def create_app(
     app.state.jwt_verifier = jwt_verifier or JWTVerifier(cfg)
     app.state.store = resolved_store
 
+    allow_origin_regex = (
+        r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+        if cfg.app_env.lower() == "development"
+        else None
+    )
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origin_list,
+        allow_origin_regex=allow_origin_regex,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],

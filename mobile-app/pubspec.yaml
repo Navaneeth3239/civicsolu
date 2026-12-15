@@ -1,0 +1,36 @@
+name: civicsolu_flutter
+description: CivicSolu Apartment Maintenance mobile app built with Flutter and Dart.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  supabase_flutter: ^2.8.0
+  http: ^1.2.2
+  http_parser: ^4.0.2
+  provider: ^6.1.2
+  shared_preferences: ^2.3.3
+  flutter_dotenv: ^5.2.1
+  image_picker: ^1.1.2
+  intl: 0.20.3
+  connectivity_plus: ^6.1.0
+  permission_handler: ^11.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - .env
+    - assets/images/mobile-bg.jpg
+    - assets/images/app-logo.png
