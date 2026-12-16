@@ -16,6 +16,8 @@ class ComplaintCard extends StatelessWidget {
   final bool meTooLoading;
   final VoidCallback? onAccept;
   final bool acceptLoading;
+  final VoidCallback? onConfirmFix;
+  final bool confirmLoading;
 
   const ComplaintCard({
     super.key,
@@ -26,6 +28,8 @@ class ComplaintCard extends StatelessWidget {
     this.meTooLoading = false,
     this.onAccept,
     this.acceptLoading = false,
+    this.onConfirmFix,
+    this.confirmLoading = false,
   });
 
   @override
@@ -33,8 +37,14 @@ class ComplaintCard extends StatelessWidget {
     final i18n = context.watch<I18nProvider>();
     final isEscalated = complaint.escalatedAt != null &&
         complaint.status != ComplaintStatus.completed;
-    final showFooterActions =
-        showMeToo || complaint.meTooCount > 1 || onAccept != null;
+    final canQuickConfirm = onConfirmFix != null &&
+        complaint.status == ComplaintStatus.completed &&
+        complaint.isOwnComplaint != false &&
+        complaint.residentConfirmedAt == null;
+    final showFooterActions = showMeToo ||
+        complaint.meTooCount > 1 ||
+        onAccept != null ||
+        canQuickConfirm;
 
     return GlassCard(
       onTap: onTap,
@@ -251,6 +261,20 @@ class ComplaintCard extends StatelessWidget {
                       variant: GlassButtonVariant.sun,
                       compact: true,
                       loading: acceptLoading,
+                    ),
+                  ],
+                  if (canQuickConfirm) ...[
+                    const SizedBox(width: 8),
+                    GlassButton(
+                      key: Key('confirm-fix-btn-${complaint.id}'),
+                      label: confirmLoading
+                          ? i18n.t('confirmingBtn')
+                          : i18n.t('confirmFixBtn'),
+                      onPressed: onConfirmFix,
+                      variant: GlassButtonVariant.leaf,
+                      icon: Icons.check_circle_outline_rounded,
+                      compact: true,
+                      loading: confirmLoading,
                     ),
                   ],
                 ],

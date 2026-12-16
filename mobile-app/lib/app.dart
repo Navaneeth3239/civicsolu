@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'models/api_models.dart';
@@ -5,6 +6,7 @@ import 'models/app_route.dart';
 import 'providers/auth_provider.dart';
 import 'providers/i18n_provider.dart';
 import 'providers/sync_provider.dart';
+import 'services/push_notification_service.dart';
 import 'screens/auth/forgot_password_screen.dart';
 import 'screens/auth/portal_login_screen.dart';
 import 'screens/auth/provider_signup_screen.dart';
@@ -56,6 +58,31 @@ class _AppRouterHost extends StatefulWidget {
 class _AppRouterHostState extends State<_AppRouterHost> {
   AuthRoute _authRoute = const RoleSelectRoute();
   List<AppRoute> _stack = [const HomeRoute()];
+  StreamSubscription<String>? _pushTapSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _pushTapSub = PushNotificationService.onOpenComplaint.listen(_openComplaint);
+  }
+
+  @override
+  void dispose() {
+    _pushTapSub?.cancel();
+    super.dispose();
+  }
+
+  void _openComplaint(String complaintId) {
+    if (!mounted) return;
+    final me = context.read<AuthProvider>().me;
+    if (me == null) return;
+    final isProvider = me.role == AppRole.serviceProvider;
+    _push(
+      isProvider
+          ? ProviderDetailRoute(complaintId)
+          : ResidentDetailRoute(complaintId),
+    );
+  }
 
   AppRoute get _current => _stack.isNotEmpty ? _stack.last : const HomeRoute();
 
@@ -136,6 +163,13 @@ class _AppRouterHostState extends State<_AppRouterHost> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         sync.bindUser(auth.me);
+        if (auth.me != null) {
+          final pendingId =
+              PushNotificationService.consumePendingInitialComplaintId();
+          if (pendingId != null) {
+            _openComplaint(pendingId);
+          }
+        }
       }
     });
 

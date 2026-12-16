@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'app.dart';
+import 'services/push_notification_service.dart';
 import 'services/supabase_service.dart';
 
 Future<void> main() async {
@@ -15,5 +16,6 @@ Future<void> main() async {
   }
 
   await SupabaseService.initialize();
+  await PushNotificationService.initialize();
   runApp(const CivicSoluApp());
 }

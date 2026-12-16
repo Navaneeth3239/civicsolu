@@ -33,6 +33,7 @@ class _ResidentComplaintsScreenState extends State<ResidentComplaintsScreen> {
   bool _loading = true;
   String? _error;
   String? _togglingId;
+  String? _confirmingId;
   int _lastVersion = -1;
 
   @override
@@ -88,14 +89,47 @@ class _ResidentComplaintsScreenState extends State<ResidentComplaintsScreen> {
   Future<void> _toggleMeToo(String complaintId) async {
     setState(() => _togglingId = complaintId);
     try {
-      await ApiService.toggleMeToo(complaintId);
+      final res = await ApiService.toggleMeToo(complaintId);
       if (mounted) {
         context.read<SyncProvider>().bumpDataVersion();
+        final i18n = context.read<I18nProvider>();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              res.hasMeToo
+                  ? '${i18n.t('meTooJoined')} — ${i18n.t('myComplaintsTab')}'
+                  : i18n.t('meToo'),
+            ),
+            duration: const Duration(seconds: 2),
+          ),
+        );
       }
       await _load();
     } finally {
       if (mounted) {
         setState(() => _togglingId = null);
+      }
+    }
+  }
+
+  Future<void> _confirmFix(String complaintId) async {
+    setState(() => _confirmingId = complaintId);
+    try {
+      await ApiService.confirmComplaint(complaintId);
+      if (mounted) {
+        context.read<SyncProvider>().bumpDataVersion();
+        final i18n = context.read<I18nProvider>();
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(i18n.t('fixConfirmedBadge')),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      }
+      await _load();
+    } finally {
+      if (mounted) {
+        setState(() => _confirmingId = null);
       }
     }
   }
@@ -277,9 +311,11 @@ class _ResidentComplaintsScreenState extends State<ResidentComplaintsScreen> {
               padding: const EdgeInsets.only(bottom: 12),
               child: ComplaintCard(
                 complaint: complaint,
-                showMeToo: _allScope,
+                showMeToo: _allScope || complaint.hasMeToo,
                 meTooLoading: _togglingId == complaint.id,
                 onToggleMeToo: () => _toggleMeToo(complaint.id),
+                confirmLoading: _confirmingId == complaint.id,
+                onConfirmFix: () => _confirmFix(complaint.id),
                 onTap: () =>
                     widget.onNavigate(ResidentDetailRoute(complaint.id)),
               ),

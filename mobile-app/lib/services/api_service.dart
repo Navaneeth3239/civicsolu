@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import '../config/env.dart';
@@ -28,15 +29,27 @@ class ApiService {
     Future<http.Response> Function(String baseUrl) runner,
   ) async {
     try {
-      return await runner(_activeBase);
-    } catch (_) {
+      return await runner(_activeBase).timeout(const Duration(seconds: 8));
+    } catch (firstErr) {
+      debugPrint('[CivicSolu API] Primary request to $_activeBase failed: $firstErr');
       final fallback = AppEnv.getEmulatorFallbackUrl(_activeBase);
       if (fallback == null) {
         rethrow;
       }
-      final response = await runner(fallback);
-      _activeBase = fallback;
-      return response;
+      try {
+        final response =
+            await runner(fallback).timeout(const Duration(seconds: 5));
+        _activeBase = fallback;
+        return response;
+      } catch (fallbackErr) {
+        debugPrint('[CivicSolu API] Fallback request to $fallback failed: $fallbackErr');
+        throw ApiException(
+          statusCode: 0,
+          code: 'network_unreachable',
+          message:
+              'Cannot reach backend at $_activeBase. On a physical Android phone over USB, run: adb reverse tcp:8000 tcp:8000',
+        );
+      }
     }
   }
 

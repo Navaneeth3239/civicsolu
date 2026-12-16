@@ -26,6 +26,7 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
   List<ComplaintSummary> _complaints = [];
   List<AnnouncementItem> _announcements = [];
   bool _loading = true;
+  String? _confirmingId;
   int _lastVersion = -1;
 
   @override
@@ -55,6 +56,21 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
     } catch (_) {
       if (mounted) {
         setState(() => _loading = false);
+      }
+    }
+  }
+
+  Future<void> _confirmFix(String complaintId) async {
+    setState(() => _confirmingId = complaintId);
+    try {
+      await ApiService.confirmComplaint(complaintId);
+      if (mounted) {
+        context.read<SyncProvider>().bumpDataVersion();
+      }
+      await _loadData();
+    } finally {
+      if (mounted) {
+        setState(() => _confirmingId = null);
       }
     }
   }
@@ -291,6 +307,8 @@ class _ResidentHomeScreenState extends State<ResidentHomeScreen> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: ComplaintCard(
                     complaint: complaint,
+                    confirmLoading: _confirmingId == complaint.id,
+                    onConfirmFix: () => _confirmFix(complaint.id),
                     onTap: () => widget
                         .onNavigate(ResidentDetailRoute(complaint.id)),
                   ),

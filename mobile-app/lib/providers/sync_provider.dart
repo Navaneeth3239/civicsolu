@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/api_models.dart';
 import '../services/api_service.dart';
+import '../services/push_notification_service.dart';
 import '../services/supabase_service.dart';
 
 enum PushPermissionState { granted, denied, prompt, unsupported }
@@ -34,6 +35,8 @@ class SyncProvider extends ChangeNotifier {
   AppRole? _role;
   RealtimeChannel? _channel;
   Timer? _pollTimer;
+  StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<void>? _fgMessageSub;
   final Set<String> _seenIds = {};
 
   void bumpDataVersion() {
@@ -70,6 +73,7 @@ class SyncProvider extends ChangeNotifier {
 
     _checkPermissionAndRegister();
     _subscribeRealtime();
+    _subscribePushStreams();
     fetchNotifications();
     _pollTimer = Timer.periodic(
       const Duration(seconds: 30),
@@ -118,18 +122,27 @@ class SyncProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _registerDeviceToken() async {
-    if (_userId == null || _registered) {
+  Future<void> _registerDeviceToken({String? overrideToken}) async {
+    if (_userId == null) {
+      return;
+    }
+    if (_registered && overrideToken == null) {
       return;
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      var token = prefs.getString(_tokenKey);
+      final fcmToken = overrideToken ??
+          await PushNotificationService.requestPermissionAndGetToken();
+      String? token = fcmToken;
       if (token == null || token.isEmpty) {
-        final rand = Random().nextInt(99999999).toRadixString(36);
-        token = 'flutter-${defaultTargetPlatform.name}-${DateTime.now().millisecondsSinceEpoch}-$rand';
-        await prefs.setString(_tokenKey, token);
+        token = prefs.getString(_tokenKey);
+        if (token == null || token.isEmpty) {
+          final rand = Random().nextInt(99999999).toRadixString(36);
+          token =
+              'local-${defaultTargetPlatform.name}-${DateTime.now().millisecondsSinceEpoch}-$rand';
+        }
       }
+      await prefs.setString(_tokenKey, token);
       await ApiService.registerPushToken(
         token: token,
         platform: defaultTargetPlatform.name,
@@ -139,6 +152,17 @@ class SyncProvider extends ChangeNotifier {
     } catch (_) {
       // Ignore registration error when backend unreachable
     }
+  }
+
+  void _subscribePushStreams() {
+    _tokenRefreshSub = PushNotificationService.onTokenRefresh.listen((newToken) {
+      _registered = false;
+      _registerDeviceToken(overrideToken: newToken);
+    });
+    _fgMessageSub = PushNotificationService.onForegroundMessage.listen((_) {
+      bumpDataVersion();
+      fetchNotifications();
+    });
   }
 
   Future<void> fetchNotifications() async {
@@ -236,6 +260,10 @@ class SyncProvider extends ChangeNotifier {
   void _cleanup() {
     _pollTimer?.cancel();
     _pollTimer = null;
+    _tokenRefreshSub?.cancel();
+    _tokenRefreshSub = null;
+    _fgMessageSub?.cancel();
+    _fgMessageSub = null;
     if (_channel != null && SupabaseService.client != null) {
       SupabaseService.client!.removeChannel(_channel!);
       _channel = null;

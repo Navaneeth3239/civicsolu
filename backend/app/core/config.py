@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""
     supabase_jwt_audience: str = "authenticated"
 
-    cors_origins: str = "http://localhost:5173,http://localhost:5174,capacitor://localhost,http://localhost"
+    cors_origins: str = "http://localhost:5173,http://localhost:5174,capacitor://localhost,http://localhost,https://civicsolu.vercel.app"
 
     storage_bucket: str = "complaint-attachments"
     max_upload_bytes: int = 5 * 1024 * 1024

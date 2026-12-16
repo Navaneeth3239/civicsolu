@@ -102,6 +102,7 @@ class AuthProvider extends ChangeNotifier {
       _me = profile;
       notifyListeners();
     } catch (err) {
+      debugPrint('[CivicSolu Auth] signInForPortal failed: $err');
       await client.auth.signOut();
       rethrow;
     }

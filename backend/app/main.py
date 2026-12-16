@@ -55,9 +55,9 @@ def create_app(
     app.state.store = resolved_store
 
     allow_origin_regex = (
-        r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
+        r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$|^https://civicsolu(-[a-z0-9-]+)?\.vercel\.app$"
         if cfg.app_env.lower() == "development"
-        else None
+        else r"^https://civicsolu(-[a-z0-9-]+)?\.vercel\.app$"
     )
 
     app.add_middleware(
