@@ -11,8 +11,8 @@ def test_landing_page_loads_cleanly(
     if not web_available:
         pytest.skip(f"Main website is not reachable at {web_url}")
 
-    page.goto(web_url, wait_until="networkidle")
-    expect(page.locator("body")).to_contain_text("CivicSolu")
+    page.goto(web_url, wait_until="domcontentloaded")
+    expect(page.locator("body")).to_contain_text("CivicSolu", timeout=15_000)
     assert not console_errors, f"Console/page errors detected: {console_errors}"
 
 

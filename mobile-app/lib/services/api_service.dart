@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import '../config/env.dart';
@@ -237,7 +238,7 @@ class ApiService {
 
   static Future<AttachmentItem> uploadAttachment({
     required String complaintId,
-    required String filePath,
+    required Uint8List bytes,
     required String fileName,
     required String mimeType,
     required String attachmentType,
@@ -250,9 +251,9 @@ class ApiService {
     req.headers.addAll(headers);
     req.fields['attachment_type'] = attachmentType;
     req.files.add(
-      await http.MultipartFile.fromPath(
+      http.MultipartFile.fromBytes(
         'file',
-        filePath,
+        bytes,
         filename: fileName,
         contentType: MediaType.parse(mimeType),
       ),

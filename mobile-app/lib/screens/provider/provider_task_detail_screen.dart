@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -29,6 +29,7 @@ class _ProviderTaskDetailScreenState extends State<ProviderTaskDetailScreen> {
 
   ComplaintDetail? _detail;
   XFile? _photo;
+  Uint8List? _photoBytes;
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -71,13 +72,25 @@ class _ProviderTaskDetailScreenState extends State<ProviderTaskDetailScreen> {
     }
   }
 
-  Future<void> _pickPhoto() async {
-    final file = await _picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 80,
-    );
-    if (file != null && mounted) {
-      setState(() => _photo = file);
+  Future<void> _pickPhoto(ImageSource source) async {
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        imageQuality: 80,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (mounted) {
+        setState(() {
+          _photo = file;
+          _photoBytes = bytes;
+          _actionError = null;
+        });
+      }
+    } catch (err) {
+      if (mounted) {
+        setState(() => _actionError = 'Unable to access ${source == ImageSource.camera ? 'camera' : 'gallery'}: $err');
+      }
     }
   }
 
@@ -285,13 +298,13 @@ class _ProviderTaskDetailScreenState extends State<ProviderTaskDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                if (_photo != null)
+                if (_photo != null && _photoBytes != null)
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
                     child: Column(
                       children: [
-                        Image.file(
-                          File(_photo!.path),
+                        Image.memory(
+                          _photoBytes!,
                           height: 150,
                           width: double.infinity,
                           fit: BoxFit.cover,
@@ -314,7 +327,10 @@ class _ProviderTaskDetailScreenState extends State<ProviderTaskDetailScreen> {
                               ),
                             ),
                             IconButton(
-                              onPressed: () => setState(() => _photo = null),
+                              onPressed: () => setState(() {
+                                _photo = null;
+                                _photoBytes = null;
+                              }),
                               icon: const Icon(
                                 Icons.delete_outline_rounded,
                                 color: GlassColors.coral,
@@ -327,12 +343,30 @@ class _ProviderTaskDetailScreenState extends State<ProviderTaskDetailScreen> {
                     ),
                   )
                 else
-                  GlassButton(
-                    label: 'Attach Completion Photo',
-                    onPressed: _pickPhoto,
-                    variant: GlassButtonVariant.glass,
-                    icon: Icons.camera_alt_outlined,
-                    compact: true,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GlassButton(
+                          label: 'Take Photo',
+                          onPressed: () => _pickPhoto(ImageSource.camera),
+                          variant: GlassButtonVariant.sun,
+                          icon: Icons.photo_camera_outlined,
+                          compact: true,
+                          expand: true,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GlassButton(
+                          label: 'Choose Photo',
+                          onPressed: () => _pickPhoto(ImageSource.gallery),
+                          variant: GlassButtonVariant.glass,
+                          icon: Icons.photo_library_outlined,
+                          compact: true,
+                          expand: true,
+                        ),
+                      ),
+                    ],
                   ),
                 if (_actionError != null) ...[
                   const SizedBox(height: 8),
@@ -359,7 +393,7 @@ class _ProviderTaskDetailScreenState extends State<ProviderTaskDetailScreen> {
                       return;
                     }
                     _runAction(() async {
-                      if (_photo != null) {
+                      if (_photo != null && _photoBytes != null) {
                         final mime = _photo!.name.toLowerCase().endsWith('.png')
                             ? 'image/png'
                             : _photo!.name.toLowerCase().endsWith('.webp')
@@ -367,7 +401,7 @@ class _ProviderTaskDetailScreenState extends State<ProviderTaskDetailScreen> {
                                 : 'image/jpeg';
                         await ApiService.uploadAttachment(
                           complaintId: c.id,
-                          filePath: _photo!.path,
+                          bytes: _photoBytes!,
                           fileName: _photo!.name,
                           mimeType: mime,
                           attachmentType: 'completion_photo',
@@ -379,6 +413,7 @@ class _ProviderTaskDetailScreenState extends State<ProviderTaskDetailScreen> {
                       );
                       _notesCtrl.clear();
                       _photo = null;
+                      _photoBytes = null;
                     });
                   },
                 ),

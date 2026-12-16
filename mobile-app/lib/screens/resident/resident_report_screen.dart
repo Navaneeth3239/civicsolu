@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -35,6 +35,7 @@ class _ResidentReportScreenState extends State<ResidentReportScreen> {
   String _categoryId = '';
   ComplaintPriority _priority = ComplaintPriority.medium;
   XFile? _photo;
+  Uint8List? _photoBytes;
   bool _submitting = false;
   String? _error;
 
@@ -80,13 +81,25 @@ class _ResidentReportScreenState extends State<ResidentReportScreen> {
     }
   }
 
-  Future<void> _pickPhoto() async {
-    final file = await _picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 80,
-    );
-    if (file != null && mounted) {
-      setState(() => _photo = file);
+  Future<void> _pickPhoto(ImageSource source) async {
+    try {
+      final file = await _picker.pickImage(
+        source: source,
+        imageQuality: 80,
+      );
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      if (mounted) {
+        setState(() {
+          _photo = file;
+          _photoBytes = bytes;
+          _error = null;
+        });
+      }
+    } catch (err) {
+      if (mounted) {
+        setState(() => _error = 'Unable to access ${source == ImageSource.camera ? 'camera' : 'gallery'}: $err');
+      }
     }
   }
 
@@ -127,7 +140,7 @@ class _ResidentReportScreenState extends State<ResidentReportScreen> {
         locationLabel: location,
         priority: _priority,
       );
-      if (_photo != null) {
+      if (_photo != null && _photoBytes != null) {
         final mime = _photo!.name.toLowerCase().endsWith('.png')
             ? 'image/png'
             : _photo!.name.toLowerCase().endsWith('.webp')
@@ -135,7 +148,7 @@ class _ResidentReportScreenState extends State<ResidentReportScreen> {
                 : 'image/jpeg';
         await ApiService.uploadAttachment(
           complaintId: created.id,
-          filePath: _photo!.path,
+          bytes: _photoBytes!,
           fileName: _photo!.name,
           mimeType: mime,
           attachmentType: 'issue_photo',
@@ -279,7 +292,7 @@ class _ResidentReportScreenState extends State<ResidentReportScreen> {
           ),
           const SizedBox(height: 14),
           _Label(i18n.t('attachPhoto')),
-          if (_photo != null)
+          if (_photo != null && _photoBytes != null)
             Container(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(16),
@@ -288,8 +301,8 @@ class _ResidentReportScreenState extends State<ResidentReportScreen> {
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
-                  Image.file(
-                    File(_photo!.path),
+                  Image.memory(
+                    _photoBytes!,
                     height: 170,
                     width: double.infinity,
                     fit: BoxFit.cover,
@@ -318,7 +331,10 @@ class _ResidentReportScreenState extends State<ResidentReportScreen> {
                             color: GlassColors.coral,
                             size: 18,
                           ),
-                          onPressed: () => setState(() => _photo = null),
+                          onPressed: () => setState(() {
+                            _photo = null;
+                            _photoBytes = null;
+                          }),
                         ),
                       ],
                     ),
@@ -327,12 +343,30 @@ class _ResidentReportScreenState extends State<ResidentReportScreen> {
               ),
             )
           else
-            GlassButton(
-              label: 'Choose Photo',
-              onPressed: _pickPhoto,
-              variant: GlassButtonVariant.glass,
-              icon: Icons.camera_alt_outlined,
-              compact: true,
+            Row(
+              children: [
+                Expanded(
+                  child: GlassButton(
+                    label: 'Take Photo',
+                    onPressed: () => _pickPhoto(ImageSource.camera),
+                    variant: GlassButtonVariant.sun,
+                    icon: Icons.photo_camera_outlined,
+                    compact: true,
+                    expand: true,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: GlassButton(
+                    label: 'Choose Photo',
+                    onPressed: () => _pickPhoto(ImageSource.gallery),
+                    variant: GlassButtonVariant.glass,
+                    icon: Icons.photo_library_outlined,
+                    compact: true,
+                    expand: true,
+                  ),
+                ),
+              ],
             ),
           if (_error != null) ...[
             const SizedBox(height: 12),
