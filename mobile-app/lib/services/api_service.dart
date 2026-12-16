@@ -29,7 +29,7 @@ class ApiService {
     Future<http.Response> Function(String baseUrl) runner,
   ) async {
     try {
-      return await runner(_activeBase).timeout(const Duration(seconds: 8));
+      return await runner(_activeBase).timeout(const Duration(seconds: 35));
     } catch (firstErr) {
       debugPrint('[CivicSolu API] Primary request to $_activeBase failed: $firstErr');
       final fallback = AppEnv.getEmulatorFallbackUrl(_activeBase);
