@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/env.dart';
 import '../models/api_models.dart';
 import '../services/api_service.dart';
 import '../services/push_notification_service.dart';
@@ -15,6 +16,8 @@ enum PushPermissionState { granted, denied, prompt, unsupported }
 class SyncProvider extends ChangeNotifier {
   static const String _tokenKey = 'civicsolu_flutter_push_token';
   static const String _seenKey = 'civicsolu_flutter_seen_ids';
+  static const MethodChannel _bgPushChannel =
+      MethodChannel('com.example.civicsolu_flutter/bg_push');
 
   int _dataVersion = 0;
   int get dataVersion => _dataVersion;
@@ -52,6 +55,7 @@ class SyncProvider extends ChangeNotifier {
   void bindUser(MeResponse? me) {
     if (me == null) {
       _cleanup();
+      _stopBackgroundWorker();
       _userId = null;
       _apartmentId = null;
       _role = null;
@@ -93,10 +97,14 @@ class SyncProvider extends ChangeNotifier {
       if (status.isGranted) {
         _pushPermission = PushPermissionState.granted;
         await _registerDeviceToken();
+        await _startBackgroundWorker();
       } else if (status.isPermanentlyDenied) {
         _pushPermission = PushPermissionState.denied;
       } else {
         _pushPermission = PushPermissionState.prompt;
+        if (_role == AppRole.serviceProvider && !kIsWeb) {
+          await requestPushAlerts();
+        }
       }
       notifyListeners();
     } catch (_) {
@@ -110,6 +118,7 @@ class SyncProvider extends ChangeNotifier {
       if (status.isGranted) {
         _pushPermission = PushPermissionState.granted;
         await _registerDeviceToken();
+        await _startBackgroundWorker();
       } else if (status.isPermanentlyDenied) {
         _pushPermission = PushPermissionState.denied;
       } else {
@@ -151,6 +160,35 @@ class SyncProvider extends ChangeNotifier {
       _registered = true;
     } catch (_) {
       // Ignore registration error when backend unreachable
+    }
+  }
+
+  Future<void> _startBackgroundWorker() async {
+    if (kIsWeb || _role != AppRole.serviceProvider) {
+      return;
+    }
+    try {
+      final accessToken = SupabaseService.client?.auth.currentSession?.accessToken;
+      if (accessToken == null || accessToken.isEmpty) {
+        return;
+      }
+      await _bgPushChannel.invokeMethod('startBackgroundJobAlerts', {
+        'apiBase': AppEnv.apiBaseUrl,
+        'accessToken': accessToken,
+      });
+    } catch (_) {
+      // Ignore on unsupported platforms
+    }
+  }
+
+  Future<void> _stopBackgroundWorker() async {
+    if (kIsWeb) {
+      return;
+    }
+    try {
+      await _bgPushChannel.invokeMethod('stopBackgroundJobAlerts');
+    } catch (_) {
+      // Ignore
     }
   }
 

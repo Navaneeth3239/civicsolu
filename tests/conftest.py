@@ -19,7 +19,7 @@ REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _is_reachable(url: str, timeout: float = 2.0) -> bool:
+def _is_reachable(url: str, timeout: float = 8.0) -> bool:
     try:
         requests.get(url, timeout=timeout)
         return True

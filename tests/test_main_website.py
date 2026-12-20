@@ -13,6 +13,7 @@ def test_landing_page_loads_cleanly(
 
     page.goto(web_url, wait_until="domcontentloaded")
     expect(page.locator("body")).to_contain_text("CivicSolu", timeout=15_000)
+    expect(page.locator('a[href="/downloads/civicsolu-app.apk"]').first).to_be_visible()
     assert not console_errors, f"Console/page errors detected: {console_errors}"
 
 
@@ -87,3 +88,9 @@ def test_admin_authenticated_navigation(
 
     page.goto(f"{web_url}/admin/providers", wait_until="networkidle")
     expect(page.locator("body")).to_contain_text("Provider")
+
+    page.goto(f"{web_url}/admin/apartments", wait_until="networkidle")
+    expect(page.locator("body")).to_contain_text("Apartment")
+
+    page.goto(f"{web_url}/admin/announcements", wait_until="networkidle")
+    expect(page.locator("body")).to_contain_text("Announcement")
