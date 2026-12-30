@@ -100,7 +100,7 @@ export const AdminDashboardPage: React.FC = () => {
                 </span>
               </div>
               <Link
-                to="/admin/complaints?status=pending"
+                to="/manager/complaints?status=pending"
                 className="text-xs font-semibold text-red-700 hover:underline"
               >
                 Inspect Pending Queue
@@ -118,11 +118,8 @@ export const AdminDashboardPage: React.FC = () => {
                 </span>
               </div>
               <div className="flex gap-3 text-xs font-semibold">
-                <Link to="/admin/residents" className="text-[#087F82] hover:underline">
+                <Link to="/manager/residents" className="text-[#087F82] hover:underline">
                   Review Residents
-                </Link>
-                <Link to="/admin/providers" className="text-[#087F82] hover:underline">
-                  Review Providers
                 </Link>
               </div>
             </div>
@@ -198,7 +195,7 @@ export const AdminDashboardPage: React.FC = () => {
         <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-base font-bold text-[#14243A]">Recent Complaints</h2>
           <Link
-            to="/admin/complaints"
+            to="/manager/complaints"
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#087F82] hover:underline"
           >
             Open full monitor <ArrowRight className="w-3.5 h-3.5" aria-hidden />

@@ -19,10 +19,6 @@ export const AdminApartmentsPage: React.FC = () => {
   const [unitBlockId, setUnitBlockId] = useState('');
   const [unitNumber, setUnitNumber] = useState('');
   const [unitFloor, setUnitFloor] = useState('');
-
-  const [catSlug, setCatSlug] = useState('');
-  const [catName, setCatName] = useState('');
-  const [catDesc, setCatDesc] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const createBlock = useMutation({
@@ -51,32 +47,8 @@ export const AdminApartmentsPage: React.FC = () => {
     onError: (e) => setErrorMsg(e instanceof Error ? e.message : 'Unable to add unit.'),
   });
 
-  const createCategory = useMutation({
-    mutationFn: () =>
-      adminApi.createCategory({
-        slug: catSlug.trim().toLowerCase(),
-        name: catName.trim(),
-        description: catDesc.trim(),
-        icon_name: 'Wrench',
-      }),
-    onSuccess: () => {
-      setCatSlug('');
-      setCatName('');
-      setCatDesc('');
-      setErrorMsg(null);
-      void queryClient.invalidateQueries({ queryKey: ['admin', 'categories'] });
-    },
-    onError: (e) => setErrorMsg(e instanceof Error ? e.message : 'Unable to add category.'),
-  });
-
-  const toggleCategory = useMutation({
-    mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) =>
-      adminApi.updateCategory(id, { is_active }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['admin', 'categories'] }),
-  });
-
   return (
-    <AdminLayout title="Units & Categories">
+    <AdminLayout title="Blocks & Units">
       {errorMsg && <ErrorState message={errorMsg} />}
 
       <div className="grid lg:grid-cols-2 gap-6">
@@ -172,50 +144,19 @@ export const AdminApartmentsPage: React.FC = () => {
           )}
         </section>
 
-        {/* Categories */}
+        {/* Categories (Read-only for Apartment Manager; Super Admin manages shared categories) */}
         <section className="bg-white border border-slate-200 rounded-[14px] p-6 shadow-sm space-y-5">
-          <h2 className="text-base font-bold text-[#14243A]">Maintenance Categories</h2>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (catSlug.trim() && catName.trim()) createCategory.mutate();
-            }}
-            className="grid sm:grid-cols-2 gap-2"
-          >
-            <input
-              type="text"
-              value={catSlug}
-              onChange={(e) => setCatSlug(e.target.value)}
-              placeholder="Slug (e.g., pest-control)"
-              className="min-h-[44px] px-3 rounded-[10px] border border-slate-300 text-sm"
-            />
-            <input
-              type="text"
-              value={catName}
-              onChange={(e) => setCatName(e.target.value)}
-              placeholder="Display Name"
-              className="min-h-[44px] px-3 rounded-[10px] border border-slate-300 text-sm"
-            />
-            <input
-              type="text"
-              value={catDesc}
-              onChange={(e) => setCatDesc(e.target.value)}
-              placeholder="Short description"
-              className="sm:col-span-2 min-h-[44px] px-3 rounded-[10px] border border-slate-300 text-sm"
-            />
-            <div className="sm:col-span-2">
-              <ActionButton type="submit" loading={createCategory.isPending} fullWidth>
-                <Plus className="w-4 h-4" aria-hidden />
-                Create Category
-              </ActionButton>
-            </div>
-          </form>
+          <div>
+            <h2 className="text-base font-bold text-[#14243A]">Shared Maintenance Categories</h2>
+            <p className="text-xs text-slate-500 mt-1">
+              Categories are shared across all apartments and managed by the Super Admin.
+            </p>
+          </div>
 
           {categoriesQuery.isLoading ? (
             <SkeletonCard count={2} />
           ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto">
+            <div className="space-y-2 max-h-80 overflow-y-auto">
               {categoriesQuery.data?.map((cat) => (
                 <div
                   key={cat.id}
@@ -225,14 +166,15 @@ export const AdminApartmentsPage: React.FC = () => {
                     <div className="text-sm font-semibold text-[#14243A]">{cat.name}</div>
                     <div className="text-xs text-slate-500 truncate">{cat.description}</div>
                   </div>
-                  <ActionButton
-                    variant="secondary"
-                    onClick={() =>
-                      toggleCategory.mutate({ id: cat.id, is_active: !cat.is_active })
-                    }
+                  <span
+                    className={`px-2.5 py-1 rounded-[8px] text-xs font-semibold ${
+                      cat.is_active
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-500 border border-slate-200'
+                    }`}
                   >
                     {cat.is_active ? 'Active' : 'Disabled'}
-                  </ActionButton>
+                  </span>
                 </div>
               ))}
             </div>

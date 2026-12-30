@@ -9,15 +9,46 @@ export function useAdminRealtime(user: MeResponse | null): void {
   useEffect(() => {
     if (!supabase || !user) return;
 
+    if (user.role === 'super_admin') {
+      const channel = supabase
+        .channel(`civicsolu-super-admin-${user.id}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'complaints' }, () => {
+          void queryClient.invalidateQueries({ queryKey: ['super-admin'] });
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'apartment_managers' }, () => {
+          void queryClient.invalidateQueries({ queryKey: ['super-admin'] });
+        })
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'notifications',
+            filter: `recipient_id=eq.${user.id}`,
+          },
+          () => {
+            void queryClient.invalidateQueries({ queryKey: ['super-admin'] });
+          },
+        )
+        .subscribe();
+
+      return () => {
+        if (supabase) void supabase.removeChannel(channel);
+      };
+    }
+
+    const aptId = user.apartment?.id;
+    if (!aptId) return;
+
     const channel = supabase
-      .channel(`civicsolu-admin-${user.apartment.id}`)
+      .channel(`civicsolu-manager-${aptId}`)
       .on(
         'postgres_changes',
         {
           event: '*',
           schema: 'public',
           table: 'complaints',
-          filter: `apartment_id=eq.${user.apartment.id}`,
+          filter: `apartment_id=eq.${aptId}`,
         },
         () => {
           void queryClient.invalidateQueries({ queryKey: ['admin', 'dashboard'] });

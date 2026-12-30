@@ -7,6 +7,8 @@ from app.dependencies.auth import get_store
 from app.schemas.auth import (
     ApartmentSummary,
     CategorySummary,
+    ManagerSignupRequest,
+    ManagerSignupResponse,
     ProviderSignupRequest,
     ProviderSignupResponse,
 )
@@ -34,3 +36,15 @@ def signup_service_provider(
     store: DataStore = Depends(get_store),
 ) -> ProviderSignupResponse:
     return store.register_service_provider(payload)
+
+
+@router.post(
+    "/auth/manager-signup",
+    response_model=ManagerSignupResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def signup_apartment_manager(
+    payload: ManagerSignupRequest,
+    store: DataStore = Depends(get_store),
+) -> ManagerSignupResponse:
+    return store.register_apartment_manager(payload)

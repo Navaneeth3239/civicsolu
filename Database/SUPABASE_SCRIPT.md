@@ -80,13 +80,36 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     email        text NOT NULL UNIQUE,
     full_name    text NOT NULL,
     phone        text NOT NULL DEFAULT '',
-    role         text NOT NULL CHECK (role IN ('resident', 'service_provider', 'admin')),
-    apartment_id uuid NOT NULL REFERENCES public.apartments(id) ON DELETE RESTRICT,
+    role         text NOT NULL CHECK (role IN ('resident', 'service_provider', 'apartment_manager', 'super_admin')),
+    apartment_id uuid REFERENCES public.apartments(id) ON DELETE RESTRICT,
     is_active    boolean NOT NULL DEFAULT true,
     created_at   timestamptz NOT NULL DEFAULT now(),
     updated_at   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE (id, apartment_id)
+    UNIQUE (id, apartment_id),
+    CONSTRAINT chk_profiles_apartment_for_role CHECK (
+        (role = 'super_admin' AND apartment_id IS NULL)
+        OR (role <> 'super_admin' AND apartment_id IS NOT NULL)
+    )
 );
+
+CREATE TABLE IF NOT EXISTS public.apartment_managers (
+    user_id         uuid PRIMARY KEY,
+    apartment_id    uuid NOT NULL,
+    approval_status text NOT NULL DEFAULT 'pending'
+                    CHECK (approval_status IN ('pending', 'approved', 'rejected', 'suspended')),
+    approved_by     uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    approved_at     timestamptz,
+    created_at      timestamptz NOT NULL DEFAULT now(),
+    updated_at      timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT fk_managers_profile_same_apt
+        FOREIGN KEY (user_id, apartment_id)
+        REFERENCES public.profiles(id, apartment_id)
+        ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_one_approved_manager_per_apartment
+    ON public.apartment_managers (apartment_id)
+    WHERE approval_status = 'approved';
 
 CREATE TABLE IF NOT EXISTS public.residents (
     user_id             uuid PRIMARY KEY,
@@ -163,8 +186,15 @@ CREATE TABLE IF NOT EXISTS public.complaints (
     status               text NOT NULL DEFAULT 'pending'
                          CHECK (status IN ('pending', 'accepted', 'in_progress', 'completed')),
     assigned_provider_id uuid,
-    completion_notes     text,
-    created_at           timestamptz NOT NULL DEFAULT now(),
+    completion_notes      text,
+    me_too_count          integer NOT NULL DEFAULT 0,
+    resident_confirmed_at timestamptz,
+    reopen_count          integer NOT NULL DEFAULT 0,
+    last_reopened_at      timestamptz,
+    escalated_at          timestamptz,
+    is_preventive         boolean NOT NULL DEFAULT false,
+    schedule_id           uuid,
+    created_at            timestamptz NOT NULL DEFAULT now(),
     accepted_at          timestamptz,
     started_at           timestamptz,
     completed_at         timestamptz,
@@ -190,7 +220,7 @@ CREATE TABLE IF NOT EXISTS public.status_history (
     old_status   text CHECK (old_status IS NULL OR old_status IN ('pending', 'accepted', 'in_progress', 'completed')),
     new_status   text NOT NULL CHECK (new_status IN ('pending', 'accepted', 'in_progress', 'completed')),
     actor_id     uuid NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
-    actor_role   text NOT NULL CHECK (actor_role IN ('resident', 'service_provider', 'admin')),
+    actor_role   text NOT NULL CHECK (actor_role IN ('resident', 'service_provider', 'apartment_manager', 'super_admin')),
     remarks      text,
     created_at   timestamptz NOT NULL DEFAULT now()
 );
@@ -245,6 +275,61 @@ CREATE TABLE IF NOT EXISTS public.complaint_feedback (
     created_at   timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS public.complaint_me_too (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    complaint_id uuid NOT NULL REFERENCES public.complaints(id) ON DELETE CASCADE,
+    apartment_id uuid NOT NULL REFERENCES public.apartments(id) ON DELETE CASCADE,
+    user_id      uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (complaint_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.preventive_schedules (
+    id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    apartment_id   uuid NOT NULL REFERENCES public.apartments(id) ON DELETE CASCADE,
+    category_id    uuid NOT NULL REFERENCES public.categories(id) ON DELETE RESTRICT,
+    title          text NOT NULL,
+    description    text NOT NULL DEFAULT '',
+    location_label text NOT NULL,
+    priority       text NOT NULL DEFAULT 'medium'
+                   CHECK (priority IN ('low', 'medium', 'high', 'urgent')),
+    frequency      text NOT NULL
+                   CHECK (frequency IN ('weekly', 'monthly', 'quarterly', 'yearly', 'custom')),
+    interval_days  integer NOT NULL DEFAULT 30 CHECK (interval_days > 0),
+    next_run_at    timestamptz NOT NULL,
+    last_run_at    timestamptz,
+    is_active      boolean NOT NULL DEFAULT true,
+    created_by     uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    created_at     timestamptz NOT NULL DEFAULT now(),
+    updated_at     timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS public.device_push_tokens (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id      uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    apartment_id uuid NOT NULL REFERENCES public.apartments(id) ON DELETE CASCADE,
+    token        text NOT NULL,
+    platform     text NOT NULL DEFAULT 'android',
+    device_label text NOT NULL DEFAULT '',
+    is_active    boolean NOT NULL DEFAULT true,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    updated_at   timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (user_id, token)
+);
+
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+    id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_id     uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+    actor_email  text NOT NULL DEFAULT '',
+    actor_role   text NOT NULL,
+    apartment_id uuid REFERENCES public.apartments(id) ON DELETE SET NULL,
+    action       text NOT NULL,
+    target_type  text NOT NULL DEFAULT '',
+    target_id    text NOT NULL DEFAULT '',
+    details      jsonb NOT NULL DEFAULT '{}'::jsonb,
+    created_at   timestamptz NOT NULL DEFAULT now()
+);
+
 -- ----------------------------------------------------------------------------
 -- 5. Indexes
 -- ----------------------------------------------------------------------------
@@ -260,6 +345,12 @@ CREATE INDEX IF NOT EXISTS idx_attachments_complaint ON public.attachments(compl
 CREATE INDEX IF NOT EXISTS idx_notifications_recipient ON public.notifications(recipient_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_announcements_apt ON public.announcements(apartment_id, is_pinned DESC, published_at DESC);
 CREATE INDEX IF NOT EXISTS idx_feedback_provider ON public.complaint_feedback(provider_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_managers_apt_status ON public.apartment_managers(apartment_id, approval_status);
+CREATE INDEX IF NOT EXISTS idx_me_too_complaint ON public.complaint_me_too(complaint_id);
+CREATE INDEX IF NOT EXISTS idx_me_too_user ON public.complaint_me_too(user_id);
+CREATE INDEX IF NOT EXISTS idx_schedules_apt_active ON public.preventive_schedules(apartment_id, is_active, next_run_at);
+CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON public.device_push_tokens(user_id, is_active);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_apt ON public.audit_logs(apartment_id, created_at DESC);
 
 -- ----------------------------------------------------------------------------
 -- 6. Transactional RPC Functions (used by FastAPI backend)
@@ -612,7 +703,12 @@ STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
-    SELECT apartment_id FROM public.profiles WHERE id = auth.uid() AND is_active = true;
+    SELECT p.apartment_id
+    FROM public.profiles p
+    LEFT JOIN public.apartments a ON a.id = p.apartment_id
+    WHERE p.id = auth.uid()
+      AND p.is_active = true
+      AND (p.apartment_id IS NULL OR a.is_active = true);
 $$;
 
 CREATE OR REPLACE FUNCTION public.current_user_role()
@@ -655,11 +751,16 @@ ALTER TABLE public.apartments          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.blocks              ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.units               ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.profiles            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.apartment_managers  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.residents           ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.service_providers   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.categories          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.provider_categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.complaints          ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.complaint_me_too    ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.preventive_schedules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.device_push_tokens  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.status_history      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.attachments         ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications       ENABLE ROW LEVEL SECURITY;
@@ -670,19 +771,29 @@ ALTER TABLE public.complaint_feedback  ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS apartments_read_active ON public.apartments;
 CREATE POLICY apartments_read_active ON public.apartments
     FOR SELECT TO anon, authenticated
-    USING (is_active = true);
+    USING (is_active = true OR public.current_user_role() = 'super_admin');
 
 DROP POLICY IF EXISTS categories_read_active ON public.categories;
 CREATE POLICY categories_read_active ON public.categories
     FOR SELECT TO anon, authenticated
-    USING (is_active = true);
+    USING (is_active = true OR public.current_user_role() = 'super_admin');
 
 DROP POLICY IF EXISTS profiles_read_self_or_admin ON public.profiles;
-CREATE POLICY profiles_read_self_or_admin ON public.profiles
+DROP POLICY IF EXISTS profiles_read_self_or_manager ON public.profiles;
+CREATE POLICY profiles_read_self_or_manager ON public.profiles
     FOR SELECT TO authenticated
     USING (
         id = auth.uid()
-        OR (public.current_user_role() = 'admin' AND apartment_id = public.current_user_apartment_id())
+        OR public.current_user_role() = 'super_admin'
+        OR (public.current_user_role() = 'apartment_manager' AND apartment_id = public.current_user_apartment_id())
+    );
+
+DROP POLICY IF EXISTS apartment_managers_read_self_or_super ON public.apartment_managers;
+CREATE POLICY apartment_managers_read_self_or_super ON public.apartment_managers
+    FOR SELECT TO authenticated
+    USING (
+        user_id = auth.uid()
+        OR public.current_user_role() = 'super_admin'
     );
 
 DROP POLICY IF EXISTS notifications_read_own ON public.notifications;
@@ -693,21 +804,27 @@ CREATE POLICY notifications_read_own ON public.notifications
 DROP POLICY IF EXISTS announcements_read_same_apt ON public.announcements;
 CREATE POLICY announcements_read_same_apt ON public.announcements
     FOR SELECT TO authenticated
-    USING (apartment_id = public.current_user_apartment_id());
+    USING (
+        public.current_user_role() = 'super_admin'
+        OR apartment_id = public.current_user_apartment_id()
+    );
 
 DROP POLICY IF EXISTS complaints_read_authorized ON public.complaints;
 CREATE POLICY complaints_read_authorized ON public.complaints
     FOR SELECT TO authenticated
     USING (
-        apartment_id = public.current_user_apartment_id()
-        AND (
-            public.current_user_role() = 'admin'
-            OR (public.current_user_role() = 'resident' AND resident_id = auth.uid())
-            OR (
-                public.current_user_role() = 'service_provider'
-                AND (
-                    assigned_provider_id = auth.uid()
-                    OR (status = 'pending' AND public.is_provider_eligible_for_category(category_id))
+        public.current_user_role() = 'super_admin'
+        OR (
+            apartment_id = public.current_user_apartment_id()
+            AND (
+                public.current_user_role() = 'apartment_manager'
+                OR (public.current_user_role() = 'resident' AND resident_id = auth.uid())
+                OR (
+                    public.current_user_role() = 'service_provider'
+                    AND (
+                        assigned_provider_id = auth.uid()
+                        OR (status = 'pending' AND public.is_provider_eligible_for_category(category_id))
+                    )
                 )
             )
         )
@@ -717,12 +834,23 @@ DROP POLICY IF EXISTS feedback_read_authorized ON public.complaint_feedback;
 CREATE POLICY feedback_read_authorized ON public.complaint_feedback
     FOR SELECT TO authenticated
     USING (
-        apartment_id = public.current_user_apartment_id()
-        AND (
-            public.current_user_role() = 'admin'
-            OR resident_id = auth.uid()
-            OR provider_id = auth.uid()
+        public.current_user_role() = 'super_admin'
+        OR (
+            apartment_id = public.current_user_apartment_id()
+            AND (
+                public.current_user_role() = 'apartment_manager'
+                OR resident_id = auth.uid()
+                OR provider_id = auth.uid()
+            )
         )
+    );
+
+DROP POLICY IF EXISTS audit_logs_read_authorized ON public.audit_logs;
+CREATE POLICY audit_logs_read_authorized ON public.audit_logs
+    FOR SELECT TO authenticated
+    USING (
+        public.current_user_role() = 'super_admin'
+        OR (public.current_user_role() = 'apartment_manager' AND apartment_id = public.current_user_apartment_id())
     );
 
 -- ----------------------------------------------------------------------------
@@ -819,29 +947,16 @@ ON CONFLICT (block_id, unit_number) DO NOTHING;
 
 ---
 
-### Part 2: Create Your First Admin Account
+### Part 2: Create Super Admin & First Apartment Manager Accounts
 
-1. Go to **Supabase Dashboard → Authentication → Users → Add user → Create new user** (enable **Auto Confirm User**), using your admin email (for example `admin@civicsolu.com`) and password.
-2. Run this query in the **SQL Editor** (replace the email/name/phone with the user you just created):
+1. Go to **Supabase Dashboard → Authentication → Users → Add user → Create new user** (enable **Auto Confirm User**) for:
+   - Super Admin: `superadmin123@gmail.com` / `Superadmin123@`
+   - First Apartment Manager: `navaneeth3239@gmail.com` / `Navee3239@`
+2. Run [SUPABASE_SUPERADMIN_AND_MANAGER_SEED.sql](file:///d:/Web%20desisning/Final%20yer%20project/SUPABASE_SUPERADMIN_AND_MANAGER_SEED.sql) in the **SQL Editor**.
 
-```sql
-INSERT INTO public.profiles (id, email, full_name, phone, role, apartment_id, is_active)
-SELECT
-    u.id,
-    lower(u.email),
-    'Apartment Admin',
-    '+91 90000 00000',
-    'admin',
-    (SELECT id FROM public.apartments WHERE code = 'SKY-01' LIMIT 1),
-    true
-FROM auth.users u
-WHERE lower(u.email) = lower('admin@civicsolu.com')
-ON CONFLICT (id) DO UPDATE
-SET role         = 'admin',
-    apartment_id = EXCLUDED.apartment_id,
-    is_active    = true;
-```
 
-Once that admin signs in on the website (`/admin/residents`), you can add blocks, units, and residents (and invite residents via WhatsApp), and service providers can sign up directly from the mobile app for your approval.
+---
 
-*(Note: Because you sent this database request while the Gradle `.apk` build from the previous task was running, that background Gradle build was canceled before completion. Let me know if you want me to resume building the Android `.apk` next.)*
+### Part 3: Safe Update Script for an Existing Database (No Data Loss)
+
+If your Supabase database already exists (including if `profiles.role` previously used the `app_role` enum), run [SUPABASE_MIGRATION_MULTI_APARTMENT.sql](file:///d:/Web%20desisning/Final%20yer%20project/SUPABASE_MIGRATION_MULTI_APARTMENT.sql) in **Supabase Dashboard → SQL Editor → New query** (it converts `role` / `actor_role` to `text` safely, migrates `'admin'` → `'apartment_manager'`, adds `'super_admin'`, creates all missing tables/columns, and updates RLS policies in a single run), and then run [SUPABASE_SUPERADMIN_AND_MANAGER_SEED.sql](file:///d:/Web%20desisning/Final%20yer%20project/SUPABASE_SUPERADMIN_AND_MANAGER_SEED.sql).

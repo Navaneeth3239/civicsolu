@@ -136,7 +136,7 @@ export const AdminResidentsPage: React.FC = () => {
         copied: false,
         message: buildDefaultCredentialsMessage({
           residentName: created.full_name,
-          apartmentName: user?.apartment.name ?? 'CivicSolu',
+          apartmentName: user?.apartment?.name ?? 'CivicSolu',
           blockName: created.block_name,
           unitNumber: created.unit_number,
           email: created.email,
@@ -181,7 +181,7 @@ export const AdminResidentsPage: React.FC = () => {
       copied: false,
       message: buildDefaultCredentialsMessage({
         residentName: r.full_name,
-        apartmentName: user?.apartment.name ?? 'CivicSolu',
+        apartmentName: user?.apartment?.name ?? 'CivicSolu',
         blockName: r.block_name,
         unitNumber: r.unit_number,
         email: r.email,
@@ -244,7 +244,7 @@ export const AdminResidentsPage: React.FC = () => {
                 {items.map((r) => (
                   <tr
                     key={r.user_id}
-                    onClick={() => navigate(`/admin/residents/previw?id=${r.user_id}`)}
+                    onClick={() => navigate(`/manager/residents/preview?id=${r.user_id}`)}
                     className="hover:bg-slate-50 cursor-pointer"
                   >
                     <td className="px-5 py-4">
@@ -259,9 +259,8 @@ export const AdminResidentsPage: React.FC = () => {
                     <td className="px-5 py-4 text-slate-600 tabular-nums">{r.phone || '—'}</td>
                     <td className="px-5 py-4">
                       <span
-                        className={`inline-flex px-2.5 py-1 rounded-[10px] border text-xs font-semibold capitalize ${
-                          BADGE[r.verification_status]
-                        }`}
+                        className={`inline-flex px-2.5 py-1 rounded-[10px] border text-xs font-semibold capitalize ${BADGE[r.verification_status]
+                          }`}
                       >
                         {r.verification_status}
                       </span>

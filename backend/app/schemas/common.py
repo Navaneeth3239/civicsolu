@@ -11,7 +11,8 @@ T = TypeVar("T")
 class AppRole(StrEnum):
     RESIDENT = "resident"
     SERVICE_PROVIDER = "service_provider"
-    ADMIN = "admin"
+    APARTMENT_MANAGER = "apartment_manager"
+    SUPER_ADMIN = "super_admin"
 
 
 class VerificationStatus(StrEnum):
@@ -23,6 +24,13 @@ class VerificationStatus(StrEnum):
 class ProviderApprovalStatus(StrEnum):
     PENDING = "pending"
     APPROVED = "approved"
+    SUSPENDED = "suspended"
+
+
+class ManagerApprovalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
     SUSPENDED = "suspended"
 
 

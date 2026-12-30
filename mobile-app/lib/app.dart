@@ -63,7 +63,8 @@ class _AppRouterHostState extends State<_AppRouterHost> {
   @override
   void initState() {
     super.initState();
-    _pushTapSub = PushNotificationService.onOpenComplaint.listen(_openComplaint);
+    _pushTapSub =
+        PushNotificationService.onOpenComplaint.listen(_openComplaint);
   }
 
   @override
@@ -233,12 +234,12 @@ class _AppRouterHostState extends State<_AppRouterHost> {
       );
     }
 
-    if (me.role == AppRole.admin) {
+    if (me.role == AppRole.apartmentManager || me.role == AppRole.superAdmin) {
       return GlassShell(
         hideChrome: true,
         child: ErrorCard(
           message:
-              'Admin accounts must sign in using the CivicSolu Web Dashboard.',
+              'Apartment Manager and Super Admin accounts must sign in using the CivicSolu Web Console.',
           retryLabel: i18n.t('signOut'),
           onRetry: () => auth.signOut(),
         ),

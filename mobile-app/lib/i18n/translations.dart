@@ -13,7 +13,8 @@ class LanguageOption {
 }
 
 const List<LanguageOption> kLanguageOptions = [
-  LanguageOption(code: AppLanguage.en, label: 'English', nativeLabel: 'English'),
+  LanguageOption(
+      code: AppLanguage.en, label: 'English', nativeLabel: 'English'),
   LanguageOption(code: AppLanguage.ta, label: 'Tamil', nativeLabel: 'தமிழ்'),
   LanguageOption(code: AppLanguage.hi, label: 'Hindi', nativeLabel: 'हिन्दी'),
 ];
@@ -243,7 +244,8 @@ const Map<AppLanguage, Map<String, String>> kTranslations = {
     'fixConfirmedBadge': 'உங்களால் உறுதிப்படுத்தப்பட்டது',
     'reopenIssueBtn': 'மீண்டும் திற',
     'reopenReasonLabel': 'புகாரை மீண்டும் திறப்பதற்கான காரணம்?',
-    'reopenReasonPlaceholder': 'இன்னும் என்ன சரிசெய்ய வேண்டும் என்பதை எழுதவும்...',
+    'reopenReasonPlaceholder':
+        'இன்னும் என்ன சரிசெய்ய வேண்டும் என்பதை எழுதவும்...',
     'reassignCheckbox': 'மற்ற தகுதியான வழங்குநருக்கும் அனுமதி அளி',
     'submitReopenBtn': 'மீண்டும் திறக்க உறுதி செய்',
     'reopenedCountBadge': 'மீண்டும் திறக்கப்பட்டது',
@@ -277,7 +279,8 @@ const Map<AppLanguage, Map<String, String>> kTranslations = {
     'languageLabel': 'செயலி மொழி',
     'languageEditorBtn': 'மொழி மாற்று',
     'chooseLanguageTitle': 'மொழியைத் தேர்ந்தெடுக்கவும்',
-    'chooseLanguageDesc': 'CivicSolu செயலிக்கான உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்.',
+    'chooseLanguageDesc':
+        'CivicSolu செயலிக்கான உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்.',
     'pushAlertsTitle': 'வேலை அறிவிப்புகள்',
     'pushAlertsEnabled': 'உடனடி வேலை அறிவிப்புகள் செயல்பாட்டில் உள்ளன',
     'pushAlertsEnableBtn': 'அறிவிப்புகளை இயக்கு',
@@ -325,8 +328,7 @@ const Map<AppLanguage, Map<String, String>> kTranslations = {
     'providerLoginDesc':
         'उपलब्ध अनुरोध देखें, काम स्वीकार करें और पूरा होने का विवरण दर्ज करें।',
     'newProviderSignup': 'नए सेवा प्रदाता? स्वीकृति के लिए पंजीकरण करें',
-    'roleFooterNote':
-        'प्रवेश अपार्टमेंट प्रबंधन द्वारा सत्यापित किया जाता है।',
+    'roleFooterNote': 'प्रवेश अपार्टमेंट प्रबंधन द्वारा सत्यापित किया जाता है।',
     'changeRole': 'भूमिका बदलें',
     'residentSignIn': 'निवासी साइन इन',
     'providerSignIn': 'सेवा प्रदाता साइन इन',

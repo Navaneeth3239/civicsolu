@@ -91,7 +91,7 @@ export const AdminProvidersPage: React.FC = () => {
                 {items.map((p) => (
                   <tr
                     key={p.user_id}
-                    onClick={() => navigate(`/admin/providers/previw?id=${p.user_id}`)}
+                    onClick={() => navigate(`/manager/providers/preview?id=${p.user_id}`)}
                     className="hover:bg-slate-50 cursor-pointer"
                   >
                     <td className="px-5 py-4">

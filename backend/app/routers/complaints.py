@@ -7,8 +7,8 @@ from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, 
 from app.core.errors import AppError, ValidationAppError
 from app.core.store import AuthProfileContext, DataStore
 from app.dependencies.auth import (
-    get_current_user,
     get_store,
+    require_active_apartment_user,
     require_approved_provider,
     require_verified_resident,
 )
@@ -104,7 +104,7 @@ def list_apartment_complaints(
 @router.get("/{complaint_id}", response_model=ComplaintDetailResponse)
 def get_complaint_detail(
     complaint_id: UUID,
-    ctx: AuthProfileContext = Depends(get_current_user),
+    ctx: AuthProfileContext = Depends(require_active_apartment_user),
     store: DataStore = Depends(get_store),
 ) -> ComplaintDetailResponse:
     return store.get_complaint_detail(ctx, complaint_id)
@@ -196,7 +196,7 @@ async def upload_attachment(
     request: Request,
     file: UploadFile = File(...),
     attachment_type: AttachmentType = Form(default=AttachmentType.ISSUE_PHOTO),
-    ctx: AuthProfileContext = Depends(get_current_user),
+    ctx: AuthProfileContext = Depends(require_active_apartment_user),
     store: DataStore = Depends(get_store),
 ) -> AttachmentItem:
     mime_type = (file.content_type or "").lower()

@@ -18,7 +18,7 @@ from app.core.errors import register_exception_handlers  # noqa: E402
 from app.core.rate_limit import RateLimitMiddleware  # noqa: E402
 from app.core.security import JWTVerifier  # noqa: E402
 from app.core.store import DataStore, SupabaseDataStore  # noqa: E402
-from app.routers import admin, auth_public, complaints, health, me, provider  # noqa: E402
+from app.routers import auth_public, complaints, health, manager, me, provider, super_admin  # noqa: E402
 from app.services.automation import run_automation_loop  # noqa: E402
 
 
@@ -82,7 +82,8 @@ def create_app(
     app.include_router(me.router, prefix=api_prefix)
     app.include_router(complaints.router, prefix=api_prefix)
     app.include_router(provider.router, prefix=api_prefix)
-    app.include_router(admin.router, prefix=api_prefix)
+    app.include_router(manager.router, prefix=api_prefix)
+    app.include_router(super_admin.router, prefix=api_prefix)
 
     return app
 

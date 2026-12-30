@@ -13,6 +13,7 @@ from app.core.security import JWTVerifier
 from app.main import create_app
 from app.schemas.common import (
     AppRole,
+    ManagerApprovalStatus,
     ProviderApprovalStatus,
     VerificationStatus,
 )
@@ -111,13 +112,14 @@ def env():
 
     def add_user(
         role: AppRole,
-        apt_id: UUID,
+        apt_id: UUID | None,
         name: str,
         email: str,
         *,
         unit_id: UUID | None = None,
         res_status: VerificationStatus = VerificationStatus.VERIFIED,
         prov_status: ProviderApprovalStatus = ProviderApprovalStatus.APPROVED,
+        mgr_status: ManagerApprovalStatus = ManagerApprovalStatus.APPROVED,
         cat_ids: list[UUID] | None = None,
     ) -> UUID:
         uid = uuid4()
@@ -130,6 +132,15 @@ def env():
             "apartment_id": apt_id,
             "is_active": True,
         }
+        if role == AppRole.APARTMENT_MANAGER and apt_id is not None:
+            store.apartment_managers[uid] = {
+                "user_id": uid,
+                "apartment_id": apt_id,
+                "approval_status": mgr_status,
+                "approved_by": None,
+                "approved_at": now if mgr_status == ManagerApprovalStatus.APPROVED else None,
+                "created_at": now,
+            }
         if role == AppRole.RESIDENT and unit_id:
             store.residents[uid] = {
                 "user_id": uid,
@@ -198,7 +209,9 @@ def env():
         "otherprov@apt2.test",
         cat_ids=[plumbing_id],
     )
-    admin_id = add_user(AppRole.ADMIN, apt1_id, "Priya Admin", "admin@apt1.test")
+    admin_id = add_user(AppRole.APARTMENT_MANAGER, apt1_id, "Priya Manager", "admin@apt1.test")
+    other_apt_manager_id = add_user(AppRole.APARTMENT_MANAGER, apt2_id, "Other Manager", "mgr@apt2.test")
+    super_admin_id = add_user(AppRole.SUPER_ADMIN, None, "Super Admin", "superadmin123@gmail.com")
 
     settings = Settings(
         app_env="test",
@@ -213,6 +226,7 @@ def env():
         "client": client,
         "store": store,
         "apt1_id": apt1_id,
+        "apt2_id": apt2_id,
         "plumbing_id": plumbing_id,
         "electrical_id": electrical_id,
         "resident_id": resident_id,
@@ -224,6 +238,8 @@ def env():
         "pending_provider_id": pending_provider_id,
         "other_apt_provider_id": other_apt_provider_id,
         "admin_id": admin_id,
+        "other_apt_manager_id": other_apt_manager_id,
+        "super_admin_id": super_admin_id,
     }
 
 
@@ -293,7 +309,7 @@ def test_role_and_approval_enforcement(env):
     )
 
     # Resident cannot access admin dashboard
-    assert client.get("/api/v1/admin/dashboard", headers=auth_header(env["resident_id"])).status_code == 403
+    assert client.get("/api/v1/manager/dashboard", headers=auth_header(env["resident_id"])).status_code == 403
 
 
 def test_end_to_end_lifecycle_and_concurrent_acceptance(env):
@@ -336,7 +352,7 @@ def test_end_to_end_lifecycle_and_concurrent_acceptance(env):
     assert other_avail["total"] == 0
 
     # Admin sees it on dashboard & complaints table
-    admin_dash = client.get("/api/v1/admin/dashboard", headers=admin_hdr).json()
+    admin_dash = client.get("/api/v1/manager/dashboard", headers=admin_hdr).json()
     assert admin_dash["total_complaints"] == 1
     assert admin_dash["pending_count"] == 1
 
@@ -458,7 +474,7 @@ def test_admin_management_flows(env):
 
     # Verify pending resident
     verify_res = client.patch(
-        f"/api/v1/admin/residents/{env['unverified_resident_id']}/verify",
+        f"/api/v1/manager/residents/{env['unverified_resident_id']}/verify",
         headers=admin_hdr,
         json={"verification_status": "verified"},
     )
@@ -467,7 +483,7 @@ def test_admin_management_flows(env):
 
     # Approve pending provider and assign category
     approve_res = client.patch(
-        f"/api/v1/admin/providers/{env['pending_provider_id']}/approval",
+        f"/api/v1/manager/providers/{env['pending_provider_id']}/approval",
         headers=admin_hdr,
         json={
             "approval_status": "approved",
@@ -480,7 +496,7 @@ def test_admin_management_flows(env):
 
     # Create announcement
     ann_res = client.post(
-        "/api/v1/admin/announcements",
+        "/api/v1/manager/announcements",
         headers=admin_hdr,
         json={
             "title": "Water tank maintenance",
@@ -536,7 +552,7 @@ def test_provider_signup_requires_admin_approval(env):
 
     # Admin approves provider -> now allowed
     approve = client.patch(
-        f"/api/v1/admin/providers/{new_uid}/approval",
+        f"/api/v1/manager/providers/{new_uid}/approval",
         headers=auth_header(env["admin_id"]),
         json={"approval_status": "approved"},
     )
@@ -568,10 +584,10 @@ def test_admin_monthly_excel_export(env):
     month_str = datetime.now(UTC).strftime("%Y-%m")
 
     # Resident cannot export admin report
-    assert client.get(f"/api/v1/admin/complaints/export?month={month_str}", headers=res_hdr).status_code == 403
+    assert client.get(f"/api/v1/manager/complaints/export?month={month_str}", headers=res_hdr).status_code == 403
 
     # Admin downloads valid .xlsx workbook
-    export_res = client.get(f"/api/v1/admin/complaints/export?month={month_str}", headers=admin_hdr)
+    export_res = client.get(f"/api/v1/manager/complaints/export?month={month_str}", headers=admin_hdr)
     assert export_res.status_code == 200
     assert (
         export_res.headers["content-type"] == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -678,13 +694,13 @@ def test_feedback_and_rating_on_completed_work(env):
     assert prov_fb["total"] == 1
     assert prov_fb["items"][0]["comment"] == "Quick repair and very neat work!"
 
-    admin_provs = client.get("/api/v1/admin/providers", headers=admin_hdr).json()["items"]
+    admin_provs = client.get("/api/v1/manager/providers", headers=admin_hdr).json()["items"]
     p1 = next(p for p in admin_provs if p["user_id"] == str(env["provider1_id"]))
     assert p1["average_rating"] == 5.0
     assert p1["rating_count"] == 1
 
     month_str = datetime.now(UTC).strftime("%Y-%m")
-    exp = client.get(f"/api/v1/admin/complaints/export?month={month_str}", headers=admin_hdr)
+    exp = client.get(f"/api/v1/manager/complaints/export?month={month_str}", headers=admin_hdr)
     wb = load_workbook(BytesIO(exp.content))
     assert wb["Complaints"]["P2"].value == 5
     assert wb["Complaints"]["Q2"].value == "Quick repair and very neat work!"
@@ -694,12 +710,12 @@ def test_admin_only_resident_creation(env):
     client: TestClient = env["client"]
     admin_hdr = auth_header(env["admin_id"])
     res_hdr = auth_header(env["resident_id"])
-    units = client.get("/api/v1/admin/units", headers=admin_hdr).json()
+    units = client.get("/api/v1/manager/units", headers=admin_hdr).json()
     unit_id = units[0]["id"]
 
     # Non-admin cannot create resident accounts (403)
     forbidden_res = client.post(
-        "/api/v1/admin/residents",
+        "/api/v1/manager/residents",
         headers=res_hdr,
         json={
             "full_name": "Unauthorized Resident",
@@ -713,7 +729,7 @@ def test_admin_only_resident_creation(env):
 
     # Admin creates verified resident (201)
     created = client.post(
-        "/api/v1/admin/residents",
+        "/api/v1/manager/residents",
         headers=admin_hdr,
         json={
             "full_name": "Karthik Resident",
@@ -730,7 +746,7 @@ def test_admin_only_resident_creation(env):
 
     # Duplicate email returns 409
     dup = client.post(
-        "/api/v1/admin/residents",
+        "/api/v1/manager/residents",
         headers=admin_hdr,
         json={
             "full_name": "Karthik Duplicate",
@@ -764,9 +780,9 @@ def test_all_complaints_me_too_and_confirm_reopen(env):
     prov_hdr = auth_header(env["provider1_id"])
 
     # Admin creates a second verified resident in same apartment
-    units = client.get("/api/v1/admin/units", headers=admin_hdr).json()
+    units = client.get("/api/v1/manager/units", headers=admin_hdr).json()
     res2_resp = client.post(
-        "/api/v1/admin/residents",
+        "/api/v1/manager/residents",
         headers=admin_hdr,
         json={
             "full_name": "Neighbor Two",
@@ -853,13 +869,13 @@ def test_all_complaints_me_too_and_confirm_reopen(env):
 
     # Admin Resident Preview & Provider Preview show complete activity
     res_preview = client.get(
-        f"/api/v1/admin/residents/{res2['user_id']}/preview", headers=admin_hdr
+        f"/api/v1/manager/residents/{res2['user_id']}/preview", headers=admin_hdr
     )
     assert res_preview.status_code == 200
     assert res_preview.json()["stats"]["me_too_count"] == 1
 
     prov_preview = client.get(
-        f"/api/v1/admin/providers/{env['provider1_id']}/preview", headers=admin_hdr
+        f"/api/v1/manager/providers/{env['provider1_id']}/preview", headers=admin_hdr
     )
     assert prov_preview.status_code == 200
     assert prov_preview.json()["stats"]["confirmed_count"] >= 1
@@ -885,7 +901,7 @@ def test_preventive_maintenance_escalation_and_push_tokens(env):
     # Admin schedules due preventive task (e.g., Tank Cleaning)
     due_at = (datetime.now(UTC) - timedelta(minutes=5)).isoformat()
     sched = client.post(
-        "/api/v1/admin/maintenance/schedules",
+        "/api/v1/manager/maintenance/schedules",
         headers=admin_hdr,
         json={
             "category_id": str(env["plumbing_id"]),
@@ -927,7 +943,7 @@ def test_preventive_maintenance_escalation_and_push_tokens(env):
     ).json()
     store.complaints[UUID(c_med["id"])]["created_at"] = datetime.now(UTC) - timedelta(hours=25)
 
-    run_res = client.post("/api/v1/admin/maintenance/run-due", headers=admin_hdr)
+    run_res = client.post("/api/v1/manager/maintenance/run-due", headers=admin_hdr)
     assert run_res.status_code == 200
     body = run_res.json()
     assert body["created_complaints"] == 1
@@ -939,10 +955,152 @@ def test_preventive_maintenance_escalation_and_push_tokens(env):
     esc_notifs = [n for n in adm_notifs if n["event_type"] == "complaint_escalated"]
     assert len(esc_notifs) == 2
 
-    dash = client.get("/api/v1/admin/dashboard", headers=admin_hdr).json()
+    dash = client.get("/api/v1/manager/dashboard", headers=admin_hdr).json()
     assert dash["escalated_count"] == 2
 
     # Second run does not duplicate escalations or re-run future schedule
-    run_res_2 = client.post("/api/v1/admin/maintenance/run-due", headers=admin_hdr)
+    run_res_2 = client.post("/api/v1/manager/maintenance/run-due", headers=admin_hdr)
     assert run_res_2.json()["created_complaints"] == 0
     assert run_res_2.json()["escalated_complaints"] == 0
+
+
+
+def test_manager_signup_waiting_and_super_admin_approval_flow(env):
+    client: TestClient = env["client"]
+    super_admin_id = env["super_admin_id"]
+
+    # 1. Public manager signup creates pending manager & inactive apartment
+    signup_res = client.post(
+        "/api/v1/auth/manager-signup",
+        json={
+            "full_name": "Arun Manager",
+            "email": "arun.mgr@apt3.test",
+            "phone": "+919876543210",
+            "password": "Password123!",
+            "apartment_name": "Emerald Enclave",
+            "apartment_code": "EMR-03",
+            "address": "10 Lake Road",
+            "city": "Bengaluru",
+        },
+    )
+    assert signup_res.status_code == 201, signup_res.text
+    mgr_id = UUID(signup_res.json()["user_id"])
+    apt_id = UUID(signup_res.json()["apartment_id"])
+    assert signup_res.json()["approval_status"] == "pending"
+
+    # Inactive apartment must not appear in public apartment signup list
+    pub_apts = client.get("/api/v1/public/apartments").json()
+    assert all(a["id"] != str(apt_id) for a in pub_apts)
+
+    # Pending manager can call /me (for waiting screen) but is blocked from /manager/*
+    me_res = client.get("/api/v1/me", headers=auth_header(mgr_id, "arun.mgr@apt3.test"))
+    assert me_res.status_code == 200
+    assert me_res.json()["manager_approval_status"] == "pending"
+    assert me_res.json()["apartment"]["is_active"] is False
+
+    dash_blocked = client.get("/api/v1/manager/dashboard", headers=auth_header(mgr_id, "arun.mgr@apt3.test"))
+    assert dash_blocked.status_code == 403
+
+    # 2. Super Admin approves manager -> activates apartment and unlocks /manager/*
+    approve_res = client.patch(
+        f"/api/v1/super-admin/managers/{mgr_id}/approval",
+        headers=auth_header(super_admin_id, "superadmin123@gmail.com"),
+        json={"approval_status": "approved"},
+    )
+    assert approve_res.status_code == 200
+    assert approve_res.json()["approval_status"] == "approved"
+    assert approve_res.json()["apartment_is_active"] is True
+
+    dash_ok = client.get("/api/v1/manager/dashboard", headers=auth_header(mgr_id, "arun.mgr@apt3.test"))
+    assert dash_ok.status_code == 200
+
+
+def test_cross_apartment_isolation_for_all_roles(env):
+    client: TestClient = env["client"]
+    res1_id = env["resident_id"]
+    other_res_id = env["other_apt_resident_id"]
+    other_prov_id = env["other_apt_provider_id"]
+    other_mgr_id = env["other_apt_manager_id"]
+
+    c_res = client.post(
+        "/api/v1/complaints",
+        headers=auth_header(res1_id, "res@apt1.test"),
+        json={
+            "category_id": str(env["plumbing_id"]),
+            "title": "Main pipe leak",
+            "description": "Water leaking near shaft",
+            "location_label": "Block A Shaft",
+            "priority": "high",
+        },
+    )
+    assert c_res.status_code == 201
+    comp_id = c_res.json()["id"]
+
+    # Other apartment resident, provider, and manager are all denied
+    assert client.get(f"/api/v1/complaints/{comp_id}", headers=auth_header(other_res_id)).status_code == 403
+    assert client.get(f"/api/v1/complaints/{comp_id}", headers=auth_header(other_prov_id)).status_code == 403
+    assert client.get(f"/api/v1/complaints/{comp_id}", headers=auth_header(other_mgr_id)).status_code == 403
+    assert client.get(f"/api/v1/manager/residents/{res1_id}/preview", headers=auth_header(other_mgr_id)).status_code == 404
+
+
+def test_super_admin_monitoring_and_category_control(env):
+    client: TestClient = env["client"]
+    super_admin_id = env["super_admin_id"]
+    manager_id = env["admin_id"]
+    apt1_id = env["apt1_id"]
+
+    # Super Admin dashboard, apartments, all providers, read-only apartment data, audit logs
+    sa_hdr = auth_header(super_admin_id, "superadmin123@gmail.com")
+    assert client.get("/api/v1/super-admin/dashboard", headers=sa_hdr).status_code == 200
+    assert client.get("/api/v1/super-admin/managers", headers=sa_hdr).status_code == 200
+    assert client.get("/api/v1/super-admin/apartments", headers=sa_hdr).status_code == 200
+    assert client.get("/api/v1/super-admin/providers", headers=sa_hdr).status_code == 200
+    assert client.get(f"/api/v1/super-admin/apartments/{apt1_id}/residents", headers=sa_hdr).status_code == 200
+    assert client.get(f"/api/v1/super-admin/apartments/{apt1_id}/providers", headers=sa_hdr).status_code == 200
+    assert client.get(f"/api/v1/super-admin/apartments/{apt1_id}/complaints", headers=sa_hdr).status_code == 200
+
+    # Super Admin cannot use /manager/* and Apartment Manager cannot use /super-admin/*
+    assert client.get("/api/v1/manager/dashboard", headers=sa_hdr).status_code == 403
+    assert client.get("/api/v1/super-admin/dashboard", headers=auth_header(manager_id)).status_code == 403
+
+    # Only Super Admin can create shared categories
+    cat_res = client.post(
+        "/api/v1/super-admin/categories",
+        headers=sa_hdr,
+        json={
+            "slug": "pest-control",
+            "name": "Pest Control",
+            "description": "Termite and rodent treatment",
+            "icon_name": "Bug",
+        },
+    )
+    assert cat_res.status_code == 201
+    assert len(client.get("/api/v1/super-admin/audit-logs", headers=sa_hdr).json()["items"]) >= 1
+
+
+def test_suspended_manager_and_deactivated_apartment_blocked(env):
+    client: TestClient = env["client"]
+    super_admin_id = env["super_admin_id"]
+    manager_id = env["admin_id"]
+    resident_id = env["resident_id"]
+    apt1_id = env["apt1_id"]
+    sa_hdr = auth_header(super_admin_id, "superadmin123@gmail.com")
+
+    # Suspend manager -> blocked from /manager/dashboard
+    susp = client.patch(
+        f"/api/v1/super-admin/managers/{manager_id}/approval",
+        headers=sa_hdr,
+        json={"approval_status": "suspended"},
+    )
+    assert susp.status_code == 200
+    assert client.get("/api/v1/manager/dashboard", headers=auth_header(manager_id)).status_code == 403
+
+    # Deactivate apartment -> resident blocked from complaints/categories
+    deact = client.patch(
+        f"/api/v1/super-admin/apartments/{apt1_id}",
+        headers=sa_hdr,
+        json={"is_active": False},
+    )
+    assert deact.status_code == 200
+    assert client.get("/api/v1/complaints/me", headers=auth_header(resident_id)).status_code == 403
+    assert client.get("/api/v1/categories", headers=auth_header(resident_id)).status_code == 403

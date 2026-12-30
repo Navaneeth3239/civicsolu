@@ -35,6 +35,8 @@ from app.schemas.admin import (
 from app.schemas.auth import (
     ApartmentSummary,
     CategorySummary,
+    ManagerSignupRequest,
+    ManagerSignupResponse,
     MeResponse,
     ProviderSignupRequest,
     ProviderSignupResponse,
@@ -45,6 +47,7 @@ from app.schemas.common import (
     AttachmentType,
     ComplaintPriority,
     ComplaintStatus,
+    ManagerApprovalStatus,
     ProviderApprovalStatus,
     RecurrenceFrequency,
     VerificationStatus,
@@ -59,6 +62,16 @@ from app.schemas.complaints import (
     ResidentBrief,
     StatusHistoryItem,
 )
+from app.schemas.super_admin import (
+    ApartmentMetricsRow,
+    AuditLogItem,
+    ManagerAdminItem,
+    ManagerPreviewResponse,
+    SuperAdminApartmentCreateRequest,
+    SuperAdminApartmentItem,
+    SuperAdminApartmentUpdateRequest,
+    SuperAdminDashboardMetrics,
+)
 from app.services.push import PushDispatcher
 
 
@@ -69,11 +82,13 @@ class AuthProfileContext:
     full_name: str
     phone: str
     role: AppRole
-    apartment_id: UUID
+    apartment_id: UUID | None
     is_active: bool
+    apartment_is_active: bool = True
     verification_status: VerificationStatus | None = None
     unit_id: UUID | None = None
     approval_status: ProviderApprovalStatus | None = None
+    manager_approval_status: ManagerApprovalStatus | None = None
     is_available: bool | None = None
     eligible_category_ids: tuple[UUID, ...] = ()
 
@@ -218,7 +233,14 @@ class DataStore(Protocol):
         self, ctx: AuthProfileContext, block_id: UUID, unit_number: str, floor: str
     ) -> UnitAdminItem: ...
 
-    def create_admin_category(self, slug: str, name: str, description: str, icon_name: str) -> CategorySummary: ...
+    def create_admin_category(
+        self,
+        slug: str,
+        name: str,
+        description: str,
+        icon_name: str,
+        actor: AuthProfileContext | None = None,
+    ) -> CategorySummary: ...
 
     def update_admin_category(
         self,
@@ -227,6 +249,7 @@ class DataStore(Protocol):
         description: str | None,
         icon_name: str | None,
         is_active: bool | None,
+        actor: AuthProfileContext | None = None,
     ) -> CategorySummary: ...
 
     def create_admin_announcement(
@@ -241,6 +264,8 @@ class DataStore(Protocol):
     def list_public_apartments(self) -> list[ApartmentSummary]: ...
 
     def register_service_provider(self, payload: ProviderSignupRequest) -> ProviderSignupResponse: ...
+
+    def register_apartment_manager(self, payload: ManagerSignupRequest) -> ManagerSignupResponse: ...
 
     def get_monthly_complaint_export(
         self, ctx: AuthProfileContext, year: int, month: int
@@ -282,6 +307,54 @@ class DataStore(Protocol):
 
     def run_automation_cycle(self, apartment_id: UUID | None = None) -> MaintenanceRunResult: ...
 
+    # Super Admin
+    def get_super_admin_dashboard(self, ctx: AuthProfileContext) -> SuperAdminDashboardMetrics: ...
+    def list_managers(
+        self,
+        ctx: AuthProfileContext,
+        approval_status: ManagerApprovalStatus | None,
+        search: str | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[ManagerAdminItem], int]: ...
+    def get_manager_preview(
+        self, ctx: AuthProfileContext, manager_user_id: UUID
+    ) -> ManagerPreviewResponse: ...
+    def update_manager_approval(
+        self,
+        ctx: AuthProfileContext,
+        manager_user_id: UUID,
+        approval_status: ManagerApprovalStatus,
+    ) -> ManagerAdminItem: ...
+    def list_super_admin_apartments(self, ctx: AuthProfileContext) -> list[SuperAdminApartmentItem]: ...
+    def create_super_admin_apartment(
+        self, ctx: AuthProfileContext, payload: SuperAdminApartmentCreateRequest
+    ) -> SuperAdminApartmentItem: ...
+    def update_super_admin_apartment(
+        self,
+        ctx: AuthProfileContext,
+        apartment_id: UUID,
+        payload: SuperAdminApartmentUpdateRequest,
+    ) -> SuperAdminApartmentItem: ...
+    def assign_apartment_manager(
+        self, ctx: AuthProfileContext, apartment_id: UUID, manager_user_id: UUID
+    ) -> SuperAdminApartmentItem: ...
+    def list_apartment_residents_readonly(
+        self, ctx: AuthProfileContext, apartment_id: UUID, page: int, page_size: int
+    ) -> tuple[list[ResidentAdminItem], int]: ...
+    def list_apartment_providers_readonly(
+        self, ctx: AuthProfileContext, apartment_id: UUID, page: int, page_size: int
+    ) -> tuple[list[ProviderAdminItem], int]: ...
+    def list_apartment_complaints_readonly(
+        self, ctx: AuthProfileContext, apartment_id: UUID, page: int, page_size: int
+    ) -> tuple[list[ComplaintSummary], int]: ...
+    def list_all_providers_readonly(
+        self, ctx: AuthProfileContext, apartment_id: UUID | None, page: int, page_size: int
+    ) -> tuple[list[ProviderAdminItem], int]: ...
+    def list_audit_logs(
+        self, ctx: AuthProfileContext, apartment_id: UUID | None, page: int, page_size: int
+    ) -> tuple[list[AuditLogItem], int]: ...
+
 
 def _single_or_none(query: Any) -> dict[str, Any] | None:
     """Safely fetch zero or one row without triggering postgrest-py maybe_single NoneType errors."""
@@ -310,9 +383,19 @@ class SupabaseDataStore:
             return None
 
         role = AppRole(profile["role"])
+        raw_apt_id = profile.get("apartment_id")
+        apartment_id = UUID(raw_apt_id) if raw_apt_id else None
+        apartment_is_active = True
+        if apartment_id is not None:
+            apt_row = _single_or_none(
+                self._client.table("apartments").select("is_active").eq("id", str(apartment_id))
+            )
+            apartment_is_active = bool(apt_row and apt_row.get("is_active", False))
+
         verification_status: VerificationStatus | None = None
         unit_id: UUID | None = None
         approval_status: ProviderApprovalStatus | None = None
+        manager_approval_status: ManagerApprovalStatus | None = None
         is_available: bool | None = None
         eligible_ids: tuple[UUID, ...] = ()
 
@@ -335,6 +418,15 @@ class SupabaseDataStore:
                 .execute()
             )
             eligible_ids = tuple(UUID(row["category_id"]) for row in (cat_res.data or []))
+        elif role == AppRole.APARTMENT_MANAGER:
+            m_data = _single_or_none(
+                self._client.table("apartment_managers").select("approval_status").eq("user_id", str(user_id))
+            )
+            manager_approval_status = (
+                ManagerApprovalStatus(m_data["approval_status"])
+                if m_data
+                else ManagerApprovalStatus.PENDING
+            )
 
         return AuthProfileContext(
             user_id=UUID(profile["id"]),
@@ -342,20 +434,29 @@ class SupabaseDataStore:
             full_name=profile["full_name"],
             phone=profile["phone"],
             role=role,
-            apartment_id=UUID(profile["apartment_id"]),
+            apartment_id=apartment_id,
             is_active=bool(profile["is_active"]),
+            apartment_is_active=apartment_is_active,
             verification_status=verification_status,
             unit_id=unit_id,
             approval_status=approval_status,
+            manager_approval_status=manager_approval_status,
             is_available=is_available,
             eligible_category_ids=eligible_ids,
         )
 
     def get_me(self, ctx: AuthProfileContext) -> MeResponse:
-        apt_row = (
-            self._client.table("apartments").select("*").eq("id", str(ctx.apartment_id)).single().execute().data
-        )
-        apartment = ApartmentSummary(**apt_row)
+        apartment: ApartmentSummary | None = None
+        if ctx.apartment_id is not None:
+            apt_row = (
+                self._client.table("apartments")
+                .select("*")
+                .eq("id", str(ctx.apartment_id))
+                .single()
+                .execute()
+                .data
+            )
+            apartment = ApartmentSummary(**apt_row)
 
         unit_summary: UnitSummary | None = None
         if ctx.unit_id:
@@ -399,6 +500,7 @@ class SupabaseDataStore:
             unit=unit_summary,
             verification_status=ctx.verification_status,
             approval_status=ctx.approval_status,
+            manager_approval_status=ctx.manager_approval_status,
             is_available=ctx.is_available,
             eligible_categories=eligible_cats,
             average_rating=avg_rating,
@@ -533,7 +635,7 @@ class SupabaseDataStore:
 
     def _build_detail(self, ctx: AuthProfileContext, row: dict[str, Any]) -> ComplaintDetailResponse:
         include_resident_pii = (
-            ctx.role == AppRole.ADMIN
+            ctx.role in {AppRole.APARTMENT_MANAGER, AppRole.SUPER_ADMIN}
             or (ctx.role == AppRole.RESIDENT and row["resident_id"] == str(ctx.user_id))
             or (ctx.role == AppRole.SERVICE_PROVIDER and row.get("assigned_provider_id") == str(ctx.user_id))
         )
@@ -956,7 +1058,7 @@ class SupabaseDataStore:
             self._client.table("profiles")
             .select("id")
             .eq("apartment_id", str(ctx.apartment_id))
-            .eq("role", AppRole.ADMIN.value)
+            .eq("role", AppRole.APARTMENT_MANAGER.value)
             .eq("is_active", True)
             .execute()
             .data
@@ -1038,10 +1140,12 @@ class SupabaseDataStore:
         return self._hydrate_complaints(rows, include_resident_pii=True, current_user_id=ctx.user_id), total
 
     def _assert_can_view(self, ctx: AuthProfileContext, row: dict[str, Any]) -> None:
+        if ctx.role == AppRole.SUPER_ADMIN:
+            return
         if UUID(row["apartment_id"]) != ctx.apartment_id:
             raise ForbiddenError("Cross-apartment complaint access is denied")
 
-        if ctx.role == AppRole.ADMIN:
+        if ctx.role == AppRole.APARTMENT_MANAGER:
             return
         if ctx.role == AppRole.RESIDENT:
             # Verified residents can inspect any shared complaint in their own apartment
@@ -1209,7 +1313,7 @@ class SupabaseDataStore:
         offset = (page - 1) * page_size
         res = (
             self._client.table("announcements")
-            .select("*, profiles!fk_announcements_author_same_apt(full_name)", count="exact")
+            .select("*, profiles(full_name)", count="exact")
             .eq("apartment_id", str(ctx.apartment_id))
             .order("is_pinned", desc=True)
             .order("published_at", desc=True)
@@ -1673,7 +1777,14 @@ class SupabaseDataStore:
             floor=row["floor"],
         )
 
-    def create_admin_category(self, slug: str, name: str, description: str, icon_name: str) -> CategorySummary:
+    def create_admin_category(
+        self,
+        slug: str,
+        name: str,
+        description: str,
+        icon_name: str,
+        actor: AuthProfileContext | None = None,
+    ) -> CategorySummary:
         try:
             row = (
                 self._client.table("categories")
@@ -1688,6 +1799,14 @@ class SupabaseDataStore:
                 .execute()
                 .data[0]
             )
+            if actor is not None:
+                self._record_audit_log(
+                    actor=actor,
+                    action="create_category",
+                    target_type="category",
+                    target_id=str(row["id"]),
+                    details={"slug": row["slug"], "name": row["name"]},
+                )
             return CategorySummary(**row)
         except Exception as exc:
             raise ConflictError("Category slug or name already exists") from exc
@@ -1699,6 +1818,7 @@ class SupabaseDataStore:
         description: str | None,
         icon_name: str | None,
         is_active: bool | None,
+        actor: AuthProfileContext | None = None,
     ) -> CategorySummary:
         payload: dict[str, Any] = {}
         if name is not None:
@@ -1714,6 +1834,14 @@ class SupabaseDataStore:
         rows = self._client.table("categories").update(payload).eq("id", str(category_id)).execute().data or []
         if not rows:
             raise NotFoundError("Category not found")
+        if actor is not None:
+            self._record_audit_log(
+                actor=actor,
+                action="update_category",
+                target_type="category",
+                target_id=str(category_id),
+                details=payload,
+            )
         return CategorySummary(**rows[0])
 
     def create_admin_announcement(
@@ -1750,6 +1878,149 @@ class SupabaseDataStore:
             published_at=row["published_at"],
             expires_at=row.get("expires_at"),
         )
+
+    def register_apartment_manager(self, payload: ManagerSignupRequest) -> ManagerSignupResponse:
+        normalized_email = payload.email.strip().lower()
+        normalized_code = payload.apartment_code.strip().upper()
+
+        if _single_or_none(self._client.table("profiles").select("id").eq("email", normalized_email)):
+            raise ConflictError("An account with this email address already exists")
+        if _single_or_none(self._client.table("apartments").select("id").eq("code", normalized_code)):
+            raise ConflictError("An apartment with this code already exists")
+
+        apt_row = (
+            self._client.table("apartments")
+            .insert(
+                {
+                    "name": payload.apartment_name.strip(),
+                    "code": normalized_code,
+                    "address": payload.address.strip(),
+                    "city": payload.city.strip(),
+                    "is_active": False,
+                }
+            )
+            .execute()
+            .data[0]
+        )
+        apt_id = str(apt_row["id"])
+
+        try:
+            created = self._client.auth.admin.create_user(
+                {
+                    "email": normalized_email,
+                    "password": payload.password,
+                    "email_confirm": True,
+                    "user_metadata": {"full_name": payload.full_name.strip()},
+                }
+            )
+            user_id = str(created.user.id)
+        except Exception as exc:
+            try:
+                self._client.table("apartments").delete().eq("id", apt_id).execute()
+            except Exception:
+                pass
+            msg = str(exc).lower()
+            if "already" in msg or "exists" in msg or "registered" in msg:
+                raise ConflictError("An account with this email address already exists") from exc
+            raise ValidationAppError(f"Unable to register auth user: {exc}") from exc
+
+        try:
+            self._client.table("profiles").insert(
+                {
+                    "id": user_id,
+                    "email": normalized_email,
+                    "full_name": payload.full_name.strip(),
+                    "phone": payload.phone.strip(),
+                    "role": AppRole.APARTMENT_MANAGER.value,
+                    "apartment_id": apt_id,
+                    "is_active": True,
+                }
+            ).execute()
+
+            self._client.table("apartment_managers").insert(
+                {
+                    "user_id": user_id,
+                    "apartment_id": apt_id,
+                    "approval_status": ManagerApprovalStatus.PENDING.value,
+                }
+            ).execute()
+
+            super_admins = (
+                self._client.table("profiles")
+                .select("id")
+                .eq("role", AppRole.SUPER_ADMIN.value)
+                .eq("is_active", True)
+                .execute()
+                .data
+                or []
+            )
+            if super_admins:
+                self._client.table("notifications").insert(
+                    [
+                        {
+                            "recipient_id": sa["id"],
+                            "apartment_id": apt_id,
+                            "complaint_id": None,
+                            "event_type": "manager_signup_pending",
+                            "title": "New Apartment Manager Request",
+                            "message": (
+                                f"{payload.full_name.strip()} requested approval for "
+                                f"{payload.apartment_name.strip()} ({normalized_code})."
+                            ),
+                        }
+                        for sa in super_admins
+                    ]
+                ).execute()
+        except Exception as exc:
+            try:
+                self._client.auth.admin.delete_user(user_id)
+            except Exception:
+                pass
+            try:
+                self._client.table("apartments").delete().eq("id", apt_id).execute()
+            except Exception:
+                pass
+            raise AppError(
+                code="registration_failed",
+                message=f"Could not complete Apartment Manager registration: {exc}",
+                status_code=500,
+            ) from exc
+
+        return ManagerSignupResponse(
+            user_id=UUID(user_id),
+            email=normalized_email,
+            full_name=payload.full_name.strip(),
+            apartment_id=UUID(apt_id),
+            apartment_code=normalized_code,
+            approval_status=ManagerApprovalStatus.PENDING,
+            message="Registration submitted. Your apartment and manager account await Super Admin approval.",
+        )
+
+    def _record_audit_log(
+        self,
+        *,
+        actor: AuthProfileContext,
+        action: str,
+        target_type: str,
+        target_id: str,
+        apartment_id: UUID | None = None,
+        details: dict[str, Any] | None = None,
+    ) -> None:
+        try:
+            self._client.table("audit_logs").insert(
+                {
+                    "actor_id": str(actor.user_id),
+                    "actor_email": actor.email,
+                    "actor_role": actor.role.value,
+                    "apartment_id": str(apartment_id) if apartment_id else None,
+                    "action": action,
+                    "target_type": target_type,
+                    "target_id": target_id,
+                    "details": details or {},
+                }
+            ).execute()
+        except Exception:
+            pass
 
     def list_public_apartments(self) -> list[ApartmentSummary]:
         rows = (
@@ -2445,6 +2716,20 @@ class SupabaseDataStore:
         advanced_count = 0
         escalated_count = 0
 
+        # Only run automation for active apartments
+        try:
+            apt_rows = (
+                self._client.table("apartments")
+                .select("id")
+                .eq("is_active", True)
+                .execute()
+                .data
+                or []
+            )
+            active_apt_ids = {r["id"] for r in apt_rows}
+        except Exception:
+            active_apt_ids = set()
+
         # 1) Preventive maintenance automatic tasks
         try:
             sched_query = (
@@ -2455,7 +2740,10 @@ class SupabaseDataStore:
             )
             if apartment_id:
                 sched_query = sched_query.eq("apartment_id", str(apartment_id))
-            due_schedules = sched_query.execute().data or []
+            due_schedules = [
+                s for s in (sched_query.execute().data or [])
+                if not active_apt_ids or s["apartment_id"] in active_apt_ids
+            ]
         except Exception:
             due_schedules = []
 
@@ -2506,7 +2794,7 @@ class SupabaseDataStore:
                         "old_status": None,
                         "new_status": ComplaintStatus.PENDING.value,
                         "actor_id": sched["created_by"],
-                        "actor_role": AppRole.ADMIN.value,
+                        "actor_role": AppRole.APARTMENT_MANAGER.value,
                         "remarks": f"Automatic preventive maintenance task ({sched['frequency']})",
                     }
                 ).execute()
@@ -2531,7 +2819,10 @@ class SupabaseDataStore:
             )
             if apartment_id:
                 pend_query = pend_query.eq("apartment_id", str(apartment_id))
-            pending_rows = pend_query.execute().data or []
+            pending_rows = [
+                c for c in (pend_query.execute().data or [])
+                if not active_apt_ids or c["apartment_id"] in active_apt_ids
+            ]
         except Exception:
             pending_rows = []
 
@@ -2557,7 +2848,7 @@ class SupabaseDataStore:
                     self._client.table("profiles")
                     .select("id")
                     .eq("apartment_id", c["apartment_id"])
-                    .eq("role", AppRole.ADMIN.value)
+                    .eq("role", AppRole.APARTMENT_MANAGER.value)
                     .eq("is_active", True)
                     .execute()
                     .data
@@ -2591,3 +2882,514 @@ class SupabaseDataStore:
             schedules_advanced=advanced_count,
             escalated_complaints=escalated_count,
         )
+
+
+    # ------------------------------------------------------------------
+    # Super Admin Operations
+    # ------------------------------------------------------------------
+    def _build_manager_admin_item(self, mgr_row: dict[str, Any]) -> ManagerAdminItem:
+        prof = mgr_row.get("profiles") or _single_or_none(
+            self._client.table("profiles").select("*").eq("id", mgr_row["user_id"])
+        ) or {}
+        apt = mgr_row.get("apartments") or _single_or_none(
+            self._client.table("apartments").select("*").eq("id", mgr_row["apartment_id"])
+        ) or {}
+        return ManagerAdminItem(
+            user_id=UUID(mgr_row["user_id"]),
+            email=prof.get("email", ""),
+            full_name=prof.get("full_name", "Apartment Manager"),
+            phone=prof.get("phone", ""),
+            apartment_id=UUID(mgr_row["apartment_id"]),
+            apartment_name=apt.get("name", ""),
+            apartment_code=apt.get("code", ""),
+            apartment_city=apt.get("city", ""),
+            apartment_is_active=bool(apt.get("is_active", False)),
+            approval_status=ManagerApprovalStatus(mgr_row["approval_status"]),
+            is_active=bool(prof.get("is_active", True)),
+            approved_at=mgr_row.get("approved_at"),
+            created_at=mgr_row["created_at"],
+        )
+
+    def get_super_admin_dashboard(self, ctx: AuthProfileContext) -> SuperAdminDashboardMetrics:
+        _ = ctx
+        apts = self._client.table("apartments").select("*").order("created_at").execute().data or []
+        mgrs = self._client.table("apartment_managers").select("*").execute().data or []
+        profs = (
+            self._client.table("profiles")
+            .select("id, full_name, email, role, apartment_id")
+            .execute()
+            .data
+            or []
+        )
+        residents = self._client.table("residents").select("user_id, apartment_id").execute().data or []
+        providers = self._client.table("service_providers").select("user_id, apartment_id").execute().data or []
+        comps = (
+            self._client.table("complaints")
+            .select("id, apartment_id, status, created_at, completed_at, escalated_at")
+            .execute()
+            .data
+            or []
+        )
+        feedbacks = self._client.table("complaint_feedback").select("apartment_id, rating").execute().data or []
+
+        prof_map = {p["id"]: p for p in profs}
+        mgr_by_apt: dict[str, dict[str, Any]] = {}
+        for m in mgrs:
+            cur = mgr_by_apt.get(m["apartment_id"])
+            if cur is None or m["approval_status"] == ManagerApprovalStatus.APPROVED.value:
+                mgr_by_apt[m["apartment_id"]] = m
+
+        apt_rows: list[ApartmentMetricsRow] = []
+        all_res_hours: list[float] = []
+        all_ratings: list[int] = []
+
+        for apt in apts:
+            aid = apt["id"]
+            a_comps = [c for c in comps if c["apartment_id"] == aid]
+            a_res = [r for r in residents if r["apartment_id"] == aid]
+            a_prov = [p for p in providers if p["apartment_id"] == aid]
+            a_fb = [int(f["rating"]) for f in feedbacks if f["apartment_id"] == aid]
+            all_ratings.extend(a_fb)
+
+            res_hours: list[float] = []
+            for c in a_comps:
+                if c["status"] == ComplaintStatus.COMPLETED.value and c.get("completed_at"):
+                    c_dt = datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
+                    d_dt = datetime.fromisoformat(c["completed_at"].replace("Z", "+00:00"))
+                    hrs = max(0.0, (d_dt - c_dt).total_seconds() / 3600.0)
+                    res_hours.append(hrs)
+                    all_res_hours.append(hrs)
+
+            m_row = mgr_by_apt.get(aid)
+            m_prof = prof_map.get(m_row["user_id"], {}) if m_row else {}
+            apt_rows.append(
+                ApartmentMetricsRow(
+                    apartment_id=UUID(aid),
+                    apartment_name=apt["name"],
+                    apartment_code=apt["code"],
+                    city=apt["city"],
+                    is_active=bool(apt["is_active"]),
+                    manager_user_id=UUID(m_row["user_id"]) if m_row else None,
+                    manager_name=m_prof.get("full_name"),
+                    manager_email=m_prof.get("email"),
+                    manager_approval_status=(
+                        ManagerApprovalStatus(m_row["approval_status"]) if m_row else None
+                    ),
+                    total_complaints=len(a_comps),
+                    pending_count=sum(1 for c in a_comps if c["status"] == ComplaintStatus.PENDING.value),
+                    accepted_count=sum(1 for c in a_comps if c["status"] == ComplaintStatus.ACCEPTED.value),
+                    in_progress_count=sum(1 for c in a_comps if c["status"] == ComplaintStatus.IN_PROGRESS.value),
+                    completed_count=sum(1 for c in a_comps if c["status"] == ComplaintStatus.COMPLETED.value),
+                    overdue_count=sum(
+                        1
+                        for c in a_comps
+                        if c.get("escalated_at") and c["status"] != ComplaintStatus.COMPLETED.value
+                    ),
+                    avg_resolution_hours=round(sum(res_hours) / len(res_hours), 2) if res_hours else None,
+                    average_rating=round(sum(a_fb) / len(a_fb), 2) if a_fb else None,
+                    residents_count=len(a_res),
+                    providers_count=len(a_prov),
+                )
+            )
+
+        return SuperAdminDashboardMetrics(
+            total_apartments=len(apts),
+            active_apartments=sum(1 for a in apts if a["is_active"]),
+            total_managers=len(mgrs),
+            pending_managers_count=sum(
+                1 for m in mgrs if m["approval_status"] == ManagerApprovalStatus.PENDING.value
+            ),
+            total_residents=len(residents),
+            total_providers=len(providers),
+            total_complaints=len(comps),
+            pending_complaints=sum(1 for c in comps if c["status"] == ComplaintStatus.PENDING.value),
+            accepted_complaints=sum(1 for c in comps if c["status"] == ComplaintStatus.ACCEPTED.value),
+            in_progress_complaints=sum(1 for c in comps if c["status"] == ComplaintStatus.IN_PROGRESS.value),
+            completed_complaints=sum(1 for c in comps if c["status"] == ComplaintStatus.COMPLETED.value),
+            overdue_complaints=sum(
+                1 for c in comps if c.get("escalated_at") and c["status"] != ComplaintStatus.COMPLETED.value
+            ),
+            avg_resolution_hours=round(sum(all_res_hours) / len(all_res_hours), 2) if all_res_hours else None,
+            average_rating=round(sum(all_ratings) / len(all_ratings), 2) if all_ratings else None,
+            apartments=apt_rows,
+        )
+
+    def list_managers(
+        self,
+        ctx: AuthProfileContext,
+        approval_status: ManagerApprovalStatus | None,
+        search: str | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[ManagerAdminItem], int]:
+        _ = ctx
+        query = self._client.table("apartment_managers").select("*").order("created_at", desc=True)
+        if approval_status is not None:
+            query = query.eq("approval_status", approval_status.value)
+        rows = query.execute().data or []
+        items = [self._build_manager_admin_item(r) for r in rows]
+        if search and search.strip():
+            q = search.strip().lower()
+            items = [
+                m
+                for m in items
+                if q in m.full_name.lower()
+                or q in m.email.lower()
+                or q in m.apartment_name.lower()
+                or q in m.apartment_code.lower()
+            ]
+        total = len(items)
+        offset = (page - 1) * page_size
+        return items[offset : offset + page_size], total
+
+    def get_manager_preview(
+        self, ctx: AuthProfileContext, manager_user_id: UUID
+    ) -> ManagerPreviewResponse:
+        _ = ctx
+        mgr_row = _single_or_none(
+            self._client.table("apartment_managers").select("*").eq("user_id", str(manager_user_id))
+        )
+        if not mgr_row:
+            raise NotFoundError("Apartment Manager not found")
+        item = self._build_manager_admin_item(mgr_row)
+        aid = str(item.apartment_id)
+        comps_count = len(
+            self._client.table("complaints").select("id").eq("apartment_id", aid).execute().data or []
+        )
+        res_count = len(
+            self._client.table("residents").select("user_id").eq("apartment_id", aid).execute().data or []
+        )
+        prov_count = len(
+            self._client.table("service_providers").select("user_id").eq("apartment_id", aid).execute().data or []
+        )
+        hist_rows = (
+            self._client.table("status_history")
+            .select("*")
+            .eq("actor_id", str(manager_user_id))
+            .order("created_at", desc=True)
+            .limit(30)
+            .execute()
+            .data
+            or []
+        )
+        return ManagerPreviewResponse(
+            manager=item,
+            total_complaints=comps_count,
+            residents_count=res_count,
+            providers_count=prov_count,
+            timeline=self._build_activity_entries(hist_rows),
+        )
+
+    def update_manager_approval(
+        self,
+        ctx: AuthProfileContext,
+        manager_user_id: UUID,
+        approval_status: ManagerApprovalStatus,
+    ) -> ManagerAdminItem:
+        mgr_row = _single_or_none(
+            self._client.table("apartment_managers").select("*").eq("user_id", str(manager_user_id))
+        )
+        if not mgr_row:
+            raise NotFoundError("Apartment Manager not found")
+
+        now_iso = datetime.now(UTC).isoformat()
+        apt_id = mgr_row["apartment_id"]
+        if approval_status == ManagerApprovalStatus.APPROVED:
+            other_approved = _single_or_none(
+                self._client.table("apartment_managers")
+                .select("user_id")
+                .eq("apartment_id", apt_id)
+                .eq("approval_status", ManagerApprovalStatus.APPROVED.value)
+                .neq("user_id", str(manager_user_id))
+            )
+            if other_approved:
+                raise ConflictError("This apartment already has an active approved manager")
+
+        update_payload: dict[str, Any] = {
+            "approval_status": approval_status.value,
+            "updated_at": now_iso,
+        }
+        if approval_status == ManagerApprovalStatus.APPROVED:
+            update_payload["approved_by"] = str(ctx.user_id)
+            update_payload["approved_at"] = now_iso
+
+        updated = (
+            self._client.table("apartment_managers")
+            .update(update_payload)
+            .eq("user_id", str(manager_user_id))
+            .execute()
+            .data[0]
+        )
+
+        # Activate apartment when manager is approved
+        if approval_status == ManagerApprovalStatus.APPROVED:
+            self._client.table("apartments").update({"is_active": True}).eq("id", apt_id).execute()
+
+        self._record_audit_log(
+            actor=ctx,
+            action=f"manager_{approval_status.value}",
+            target_type="apartment_manager",
+            target_id=str(manager_user_id),
+            apartment_id=UUID(apt_id),
+            details={"approval_status": approval_status.value},
+        )
+        return self._build_manager_admin_item(updated)
+
+    def list_super_admin_apartments(self, ctx: AuthProfileContext) -> list[SuperAdminApartmentItem]:
+        _ = ctx
+        apts = self._client.table("apartments").select("*").order("created_at").execute().data or []
+        mgrs = self._client.table("apartment_managers").select("*").execute().data or []
+        profs = self._client.table("profiles").select("id, full_name, email").execute().data or []
+        residents = self._client.table("residents").select("apartment_id").execute().data or []
+        providers = self._client.table("service_providers").select("apartment_id").execute().data or []
+        comps = self._client.table("complaints").select("apartment_id").execute().data or []
+
+        prof_map = {p["id"]: p for p in profs}
+        mgr_by_apt: dict[str, dict[str, Any]] = {}
+        for m in mgrs:
+            cur = mgr_by_apt.get(m["apartment_id"])
+            if cur is None or m["approval_status"] == ManagerApprovalStatus.APPROVED.value:
+                mgr_by_apt[m["apartment_id"]] = m
+
+        result: list[SuperAdminApartmentItem] = []
+        for apt in apts:
+            aid = apt["id"]
+            m = mgr_by_apt.get(aid)
+            mp = prof_map.get(m["user_id"], {}) if m else {}
+            result.append(
+                SuperAdminApartmentItem(
+                    id=UUID(aid),
+                    name=apt["name"],
+                    code=apt["code"],
+                    address=apt["address"],
+                    city=apt["city"],
+                    is_active=bool(apt["is_active"]),
+                    manager_user_id=UUID(m["user_id"]) if m else None,
+                    manager_name=mp.get("full_name"),
+                    manager_email=mp.get("email"),
+                    manager_approval_status=(
+                        ManagerApprovalStatus(m["approval_status"]) if m else None
+                    ),
+                    residents_count=sum(1 for r in residents if r["apartment_id"] == aid),
+                    providers_count=sum(1 for p in providers if p["apartment_id"] == aid),
+                    complaints_count=sum(1 for c in comps if c["apartment_id"] == aid),
+                    created_at=apt["created_at"],
+                )
+            )
+        return result
+
+    def create_super_admin_apartment(
+        self, ctx: AuthProfileContext, payload: SuperAdminApartmentCreateRequest
+    ) -> SuperAdminApartmentItem:
+        code = payload.code.strip().upper()
+        if _single_or_none(self._client.table("apartments").select("id").eq("code", code)):
+            raise ConflictError("Apartment code already exists")
+        row = (
+            self._client.table("apartments")
+            .insert(
+                {
+                    "name": payload.name.strip(),
+                    "code": code,
+                    "address": payload.address.strip(),
+                    "city": payload.city.strip(),
+                    "is_active": payload.is_active,
+                }
+            )
+            .execute()
+            .data[0]
+        )
+        self._record_audit_log(
+            actor=ctx,
+            action="create_apartment",
+            target_type="apartment",
+            target_id=str(row["id"]),
+            apartment_id=UUID(row["id"]),
+            details={"code": code, "name": payload.name.strip()},
+        )
+        return SuperAdminApartmentItem(
+            id=UUID(row["id"]),
+            name=row["name"],
+            code=row["code"],
+            address=row["address"],
+            city=row["city"],
+            is_active=bool(row["is_active"]),
+            created_at=row["created_at"],
+        )
+
+    def update_super_admin_apartment(
+        self,
+        ctx: AuthProfileContext,
+        apartment_id: UUID,
+        payload: SuperAdminApartmentUpdateRequest,
+    ) -> SuperAdminApartmentItem:
+        updates: dict[str, Any] = {}
+        if payload.name is not None:
+            updates["name"] = payload.name.strip()
+        if payload.code is not None:
+            updates["code"] = payload.code.strip().upper()
+        if payload.address is not None:
+            updates["address"] = payload.address.strip()
+        if payload.city is not None:
+            updates["city"] = payload.city.strip()
+        if payload.is_active is not None:
+            updates["is_active"] = payload.is_active
+        if not updates:
+            raise ValidationAppError("No apartment fields provided for update")
+        rows = (
+            self._client.table("apartments")
+            .update(updates)
+            .eq("id", str(apartment_id))
+            .execute()
+            .data
+            or []
+        )
+        if not rows:
+            raise NotFoundError("Apartment not found")
+        self._record_audit_log(
+            actor=ctx,
+            action="update_apartment",
+            target_type="apartment",
+            target_id=str(apartment_id),
+            apartment_id=apartment_id,
+            details=updates,
+        )
+        return next(
+            (a for a in self.list_super_admin_apartments(ctx) if a.id == apartment_id),
+            SuperAdminApartmentItem(
+                id=UUID(rows[0]["id"]),
+                name=rows[0]["name"],
+                code=rows[0]["code"],
+                address=rows[0]["address"],
+                city=rows[0]["city"],
+                is_active=bool(rows[0]["is_active"]),
+                created_at=rows[0]["created_at"],
+            ),
+        )
+
+    def assign_apartment_manager(
+        self, ctx: AuthProfileContext, apartment_id: UUID, manager_user_id: UUID
+    ) -> SuperAdminApartmentItem:
+        apt = _single_or_none(self._client.table("apartments").select("*").eq("id", str(apartment_id)))
+        if not apt:
+            raise NotFoundError("Apartment not found")
+        prof = _single_or_none(
+            self._client.table("profiles").select("*").eq("id", str(manager_user_id))
+        )
+        if not prof or prof["role"] != AppRole.APARTMENT_MANAGER.value:
+            raise ValidationAppError("Target user must have role apartment_manager")
+
+        now_iso = datetime.now(UTC).isoformat()
+        # Suspend any previous approved manager on this apartment
+        self._client.table("apartment_managers").update(
+            {"approval_status": ManagerApprovalStatus.SUSPENDED.value, "updated_at": now_iso}
+        ).eq("apartment_id", str(apartment_id)).eq(
+            "approval_status", ManagerApprovalStatus.APPROVED.value
+        ).execute()
+
+        self._client.table("profiles").update(
+            {"apartment_id": str(apartment_id), "updated_at": now_iso}
+        ).eq("id", str(manager_user_id)).execute()
+
+        self._client.table("apartment_managers").upsert(
+            {
+                "user_id": str(manager_user_id),
+                "apartment_id": str(apartment_id),
+                "approval_status": ManagerApprovalStatus.APPROVED.value,
+                "approved_by": str(ctx.user_id),
+                "approved_at": now_iso,
+                "updated_at": now_iso,
+            },
+            on_conflict="user_id",
+        ).execute()
+
+        self._record_audit_log(
+            actor=ctx,
+            action="assign_apartment_manager",
+            target_type="apartment",
+            target_id=str(apartment_id),
+            apartment_id=apartment_id,
+            details={"manager_user_id": str(manager_user_id)},
+        )
+        return next(a for a in self.list_super_admin_apartments(ctx) if a.id == apartment_id)
+
+    def list_apartment_residents_readonly(
+        self, ctx: AuthProfileContext, apartment_id: UUID, page: int, page_size: int
+    ) -> tuple[list[ResidentAdminItem], int]:
+        scoped = AuthProfileContext(
+            user_id=ctx.user_id,
+            email=ctx.email,
+            full_name=ctx.full_name,
+            phone=ctx.phone,
+            role=AppRole.APARTMENT_MANAGER,
+            apartment_id=apartment_id,
+            is_active=True,
+        )
+        return self.list_admin_residents(ctx=scoped, page=page, page_size=page_size)
+
+    def list_apartment_providers_readonly(
+        self, ctx: AuthProfileContext, apartment_id: UUID, page: int, page_size: int
+    ) -> tuple[list[ProviderAdminItem], int]:
+        scoped = AuthProfileContext(
+            user_id=ctx.user_id,
+            email=ctx.email,
+            full_name=ctx.full_name,
+            phone=ctx.phone,
+            role=AppRole.APARTMENT_MANAGER,
+            apartment_id=apartment_id,
+            is_active=True,
+        )
+        return self.list_admin_providers(ctx=scoped, page=page, page_size=page_size)
+
+    def list_apartment_complaints_readonly(
+        self, ctx: AuthProfileContext, apartment_id: UUID, page: int, page_size: int
+    ) -> tuple[list[ComplaintSummary], int]:
+        scoped = AuthProfileContext(
+            user_id=ctx.user_id,
+            email=ctx.email,
+            full_name=ctx.full_name,
+            phone=ctx.phone,
+            role=AppRole.APARTMENT_MANAGER,
+            apartment_id=apartment_id,
+            is_active=True,
+        )
+        return self.list_admin_complaints(
+            ctx=scoped,
+            status_filter=None,
+            category_id=None,
+            provider_id=None,
+            search=None,
+            page=page,
+            page_size=page_size,
+        )
+
+    def list_all_providers_readonly(
+        self, ctx: AuthProfileContext, apartment_id: UUID | None, page: int, page_size: int
+    ) -> tuple[list[ProviderAdminItem], int]:
+        _ = ctx
+        if apartment_id is not None:
+            return self.list_apartment_providers_readonly(ctx, apartment_id, page, page_size)
+        apts = self._client.table("apartments").select("id").execute().data or []
+        all_items: list[ProviderAdminItem] = []
+        for a in apts:
+            items, _ = self.list_apartment_providers_readonly(ctx, UUID(a["id"]), 1, 100)
+            all_items.extend(items)
+        total = len(all_items)
+        offset = (page - 1) * page_size
+        return all_items[offset : offset + page_size], total
+
+    def list_audit_logs(
+        self, ctx: AuthProfileContext, apartment_id: UUID | None, page: int, page_size: int
+    ) -> tuple[list[AuditLogItem], int]:
+        _ = ctx
+        offset = (page - 1) * page_size
+        query = (
+            self._client.table("audit_logs")
+            .select("*", count="exact")
+            .order("created_at", desc=True)
+        )
+        if apartment_id is not None:
+            query = query.eq("apartment_id", str(apartment_id))
+        res = query.range(offset, offset + page_size - 1).execute()
+        rows = res.data or []
+        total = res.count if res.count is not None else len(rows)
+        return [AuditLogItem(**r) for r in rows], total

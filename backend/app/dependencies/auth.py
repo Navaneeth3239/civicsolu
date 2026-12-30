@@ -6,7 +6,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.errors import ForbiddenError, UnauthorizedError
 from app.core.security import JWTVerifier
 from app.core.store import AuthProfileContext, DataStore
-from app.schemas.common import AppRole, ProviderApprovalStatus, VerificationStatus
+from app.schemas.common import (
+    AppRole,
+    ManagerApprovalStatus,
+    ProviderApprovalStatus,
+    VerificationStatus,
+)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -36,29 +41,56 @@ def get_current_user(
     return ctx
 
 
-def require_verified_resident(
+def require_active_apartment_user(
     ctx: AuthProfileContext = Depends(get_current_user),
+) -> AuthProfileContext:
+    if ctx.role != AppRole.SUPER_ADMIN and not ctx.apartment_is_active:
+        raise ForbiddenError("This apartment is currently inactive or awaiting Super Admin approval")
+    return ctx
+
+
+def require_verified_resident(
+    ctx: AuthProfileContext = Depends(require_active_apartment_user),
 ) -> AuthProfileContext:
     if ctx.role != AppRole.RESIDENT:
         raise ForbiddenError("Resident role required for this action")
     if ctx.verification_status != VerificationStatus.VERIFIED:
-        raise ForbiddenError("Resident unit membership is pending administrator verification")
+        raise ForbiddenError("Resident unit membership is pending Apartment Manager verification")
     return ctx
 
 
 def require_approved_provider(
-    ctx: AuthProfileContext = Depends(get_current_user),
+    ctx: AuthProfileContext = Depends(require_active_apartment_user),
 ) -> AuthProfileContext:
     if ctx.role != AppRole.SERVICE_PROVIDER:
         raise ForbiddenError("Service provider role required for this action")
     if ctx.approval_status != ProviderApprovalStatus.APPROVED:
-        raise ForbiddenError("Service provider account is awaiting administrator approval")
+        raise ForbiddenError("Service provider account is awaiting Apartment Manager approval")
     return ctx
 
 
-def require_admin(
+def require_apartment_manager(
     ctx: AuthProfileContext = Depends(get_current_user),
 ) -> AuthProfileContext:
-    if ctx.role != AppRole.ADMIN:
-        raise ForbiddenError("Administrator role required for this action")
+    if ctx.role != AppRole.APARTMENT_MANAGER:
+        raise ForbiddenError("Apartment Manager role required for this action")
+    if ctx.manager_approval_status != ManagerApprovalStatus.APPROVED:
+        status_label = (
+            ctx.manager_approval_status.value
+            if ctx.manager_approval_status
+            else "pending"
+        )
+        raise ForbiddenError(
+            f"Apartment Manager account is {status_label} Super Admin approval"
+        )
+    if not ctx.apartment_is_active or ctx.apartment_id is None:
+        raise ForbiddenError("Assigned apartment is currently inactive")
+    return ctx
+
+
+def require_super_admin(
+    ctx: AuthProfileContext = Depends(get_current_user),
+) -> AuthProfileContext:
+    if ctx.role != AppRole.SUPER_ADMIN:
+        raise ForbiddenError("Super Admin role required for this action")
     return ctx

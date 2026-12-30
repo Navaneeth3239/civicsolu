@@ -47,6 +47,8 @@ def test_public_categories_endpoint(backend_url: str, backend_available: bool) -
         "/api/v1/provider/available",
         "/api/v1/maintenance/schedules",
         "/api/v1/notifications",
+        "/api/v1/manager/dashboard",
+        "/api/v1/super-admin/dashboard",
     ],
 )
 def test_protected_endpoints_require_auth(

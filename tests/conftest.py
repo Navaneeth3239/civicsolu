@@ -60,6 +60,13 @@ def mobile_available(mobile_url: str) -> bool:
 
 
 @pytest.fixture(scope="session")
+def super_admin_credentials() -> tuple[str, str] | None:
+    email = os.getenv("SUPER_ADMIN_EMAIL", "").strip()
+    password = os.getenv("SUPER_ADMIN_PASSWORD", "")
+    return (email, password) if email and password else None
+
+
+@pytest.fixture(scope="session")
 def admin_credentials() -> tuple[str, str] | None:
     email = os.getenv("ADMIN_EMAIL", "").strip()
     password = os.getenv("ADMIN_PASSWORD", "")

@@ -14,7 +14,6 @@ import {
   Menu,
   Search,
   Users,
-  Wrench,
   X,
 } from 'lucide-react';
 import { CivicSoluLogo } from '@shared/components/CivicSoluLogo';
@@ -23,13 +22,12 @@ import { useAdminAuth } from '../contexts/AuthContext';
 import { adminApi } from '../lib/api';
 
 const NAV_ITEMS = [
-  { to: '/admin/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
-  { to: '/admin/complaints', label: 'Complaints', Icon: ClipboardList },
-  { to: '/admin/maintenance', label: 'Maintenance Calendar', Icon: Calendar },
-  { to: '/admin/residents', label: 'Residents', Icon: Users },
-  { to: '/admin/providers', label: 'Service Providers', Icon: Wrench },
-  { to: '/admin/apartments', label: 'Units & Categories', Icon: Building2 },
-  { to: '/admin/announcements', label: 'Announcements', Icon: Megaphone },
+  { to: '/manager/dashboard', label: 'Dashboard', Icon: LayoutDashboard },
+  { to: '/manager/complaints', label: 'Complaints', Icon: ClipboardList },
+  { to: '/manager/maintenance', label: 'Maintenance Calendar', Icon: Calendar },
+  { to: '/manager/residents', label: 'Residents', Icon: Users },
+  { to: '/manager/apartments', label: 'Blocks & Units', Icon: Building2 },
+  { to: '/manager/announcements', label: 'Announcements', Icon: Megaphone },
 ];
 
 export const AdminLayout: React.FC<{
@@ -78,13 +76,13 @@ export const AdminLayout: React.FC<{
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (quickSearch.trim()) {
-      navigate(`/admin/complaints?search=${encodeURIComponent(quickSearch.trim())}`);
+      navigate(`/manager/complaints?search=${encodeURIComponent(quickSearch.trim())}`);
     }
   };
 
   const handleLogout = async () => {
     await signOut();
-    navigate('/admin/login', { replace: true });
+    navigate('/manager/login', { replace: true });
   };
 
   const sidebarContent = (
@@ -105,7 +103,7 @@ export const AdminLayout: React.FC<{
         </button>
       </div>
 
-      <nav className="flex-1 px-3 py-4 space-y-1" aria-label="Admin console navigation">
+      <nav className="flex-1 px-3 py-4 space-y-1" aria-label="Apartment Manager console navigation">
         {NAV_ITEMS.map(({ to, label, Icon }) => (
           <NavLink
             key={to}
@@ -177,8 +175,10 @@ export const AdminLayout: React.FC<{
             </button>
             <div className="min-w-0">
               <h1 className="text-lg font-bold text-[#14243A] truncate">{title}</h1>
-              {user && (
-                <p className="text-xs text-slate-500 truncate">{user.apartment.name}</p>
+              {user?.apartment && (
+                <p className="text-xs text-slate-500 truncate">
+                  Apartment Manager · {user.apartment.name}
+                </p>
               )}
             </div>
           </div>

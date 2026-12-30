@@ -1,17 +1,20 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MeResponse } from '@shared/types/api';
-import { adminApi, ApiClientError } from '../lib/api';
+import { ApiClientError, managerApi } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
-interface AdminAuthState {
+interface WebAuthState {
   user: MeResponse | null;
   loading: boolean;
+  signInManager: (email: string, password: string) => Promise<MeResponse>;
+  signInSuperAdmin: (email: string, password: string) => Promise<MeResponse>;
   signInAdmin: (email: string, password: string) => Promise<MeResponse>;
+  refreshProfile: () => Promise<MeResponse | null>;
   signOut: () => Promise<void>;
 }
 
-const AuthContext = createContext<AdminAuthState | null>(null);
+const AuthContext = createContext<WebAuthState | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<MeResponse | null>(null);
@@ -27,29 +30,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [queryClient]);
 
-  const restore = useCallback(async () => {
+  const restore = useCallback(async (): Promise<MeResponse | null> => {
     if (!supabase) {
       setLoading(false);
-      return;
+      return null;
     }
     try {
       const { data } = await supabase.auth.getSession();
       if (!data.session) {
         setUser(null);
-        return;
+        return null;
       }
-      const me = await adminApi.getMe();
-      if (me.role !== 'admin' || !me.is_active) {
+      const me = await managerApi.getMe();
+      if ((me.role !== 'apartment_manager' && me.role !== 'super_admin') || !me.is_active) {
         await purgeSession();
-        return;
+        return null;
       }
       setUser(me);
+      return me;
     } catch (err) {
       if (err instanceof ApiClientError && err.status === 401) {
         await purgeSession();
       } else {
         setUser(null);
       }
+      return null;
     } finally {
       setLoading(false);
     }
@@ -69,7 +74,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => subscription.unsubscribe();
   }, [restore, queryClient]);
 
-  const signInAdmin = async (email: string, password: string): Promise<MeResponse> => {
+  const signInWithExpectedRole = async (
+    expectedRole: 'apartment_manager' | 'super_admin',
+    email: string,
+    password: string,
+  ): Promise<MeResponse> => {
     if (!supabase) {
       throw new Error('Supabase environment variables are not configured.');
     }
@@ -80,38 +89,61 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (error) throw new Error(error.message);
 
     try {
-      const me = await adminApi.getMe();
+      const me = await managerApi.getMe();
       if (!me.is_active) {
         await purgeSession();
-        throw new Error('Your administrator account is inactive.');
+        throw new Error('Your account has been deactivated.');
       }
-      if (me.role !== 'admin') {
+      if (me.role !== expectedRole) {
         await purgeSession();
+        if (me.role === 'super_admin') {
+          throw new Error('Super Admin accounts must sign in at /super-admin/login.');
+        }
+        if (me.role === 'apartment_manager') {
+          throw new Error('Apartment Manager accounts must sign in at /manager/login.');
+        }
         throw new Error(
-          'Access denied: Resident and Service Provider accounts must sign in via the CivicSolu mobile app.',
+          `This account has role "${me.role}". Use the CivicSolu mobile app instead.`,
         );
       }
-      queryClient.clear();
       setUser(me);
       return me;
     } catch (err) {
-      await purgeSession();
-      throw err instanceof Error ? err : new Error('Administrator verification failed.');
+      if (err instanceof ApiClientError) {
+        await purgeSession();
+      }
+      throw err;
     }
   };
+
+  const signInManager = (email: string, password: string) =>
+    signInWithExpectedRole('apartment_manager', email, password);
+
+  const signInSuperAdmin = (email: string, password: string) =>
+    signInWithExpectedRole('super_admin', email, password);
 
   const signOut = async () => {
     await purgeSession();
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, signInAdmin, signOut }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        signInManager,
+        signInSuperAdmin,
+        signInAdmin: signInManager,
+        refreshProfile: restore,
+        signOut,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
 };
 
-export function useAdminAuth(): AdminAuthState {
+export function useAdminAuth(): WebAuthState {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAdminAuth must be used inside AuthProvider');
   return ctx;

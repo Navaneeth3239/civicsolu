@@ -1,4 +1,4 @@
-enum AppRole { resident, serviceProvider, admin }
+enum AppRole { resident, serviceProvider, apartmentManager, superAdmin }
 
 enum ComplaintPriority { low, medium, high, urgent }
 
@@ -8,8 +8,11 @@ AppRole parseAppRole(String? value) {
   switch (value) {
     case 'service_provider':
       return AppRole.serviceProvider;
+    case 'apartment_manager':
     case 'admin':
-      return AppRole.admin;
+      return AppRole.apartmentManager;
+    case 'super_admin':
+      return AppRole.superAdmin;
     default:
       return AppRole.resident;
   }
@@ -226,7 +229,8 @@ class MeResponse {
       approvalStatus: json['approval_status'] as String?,
       isAvailable: json['is_available'] as bool?,
       eligibleCategories: rawCategories
-          .map((e) => CategorySummary.fromJson(Map<String, dynamic>.from(e as Map)))
+          .map((e) =>
+              CategorySummary.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList(),
       averageRating: (json['average_rating'] as num?)?.toDouble(),
       ratingCount: (json['rating_count'] as num?)?.toInt() ?? 0,

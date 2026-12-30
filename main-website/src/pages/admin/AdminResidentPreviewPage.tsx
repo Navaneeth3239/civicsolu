@@ -48,7 +48,7 @@ export const AdminResidentPreviewPage: React.FC = () => {
   return (
     <AdminLayout title="Resident Activity Preview">
       <div className="flex items-center justify-between gap-3">
-        <ActionButton variant="secondary" onClick={() => navigate('/admin/residents')}>
+        <ActionButton variant="secondary" onClick={() => navigate('/manager/residents')}>
           <ArrowLeft className="w-4 h-4" aria-hidden />
           Back to Residents
         </ActionButton>
@@ -161,7 +161,7 @@ export const AdminResidentPreviewPage: React.FC = () => {
                     {data.complaints_submitted.map((c) => (
                       <tr
                         key={c.id}
-                        onClick={() => navigate(`/admin/complaints?highlight=${c.id}`)}
+                        onClick={() => navigate(`/manager/complaints?highlight=${c.id}`)}
                         className="hover:bg-slate-50 cursor-pointer"
                       >
                         <td className="px-5 py-3.5 font-semibold text-[#14243A] tabular-nums">
@@ -208,7 +208,7 @@ export const AdminResidentPreviewPage: React.FC = () => {
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() => navigate(`/admin/complaints?highlight=${c.id}`)}
+                      onClick={() => navigate(`/manager/complaints?highlight=${c.id}`)}
                       className="w-full text-left border border-slate-200 rounded-[10px] p-3 hover:bg-slate-50 flex items-center justify-between gap-3"
                     >
                       <div>

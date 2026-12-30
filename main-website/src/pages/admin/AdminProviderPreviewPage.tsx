@@ -36,7 +36,7 @@ export const AdminProviderPreviewPage: React.FC = () => {
   return (
     <AdminLayout title="Service Provider Activity Preview">
       <div>
-        <ActionButton variant="secondary" onClick={() => navigate('/admin/providers')}>
+        <ActionButton variant="secondary" onClick={() => navigate('/manager/providers')}>
           <ArrowLeft className="w-4 h-4" aria-hidden />
           Back to Service Providers
         </ActionButton>
@@ -158,7 +158,7 @@ export const AdminProviderPreviewPage: React.FC = () => {
                     {data.assigned_jobs.map((job) => (
                       <tr
                         key={job.id}
-                        onClick={() => navigate(`/admin/complaints?highlight=${job.id}`)}
+                        onClick={() => navigate(`/manager/complaints?highlight=${job.id}`)}
                         className="hover:bg-slate-50 cursor-pointer"
                       >
                         <td className="px-5 py-3.5 font-semibold text-[#14243A] tabular-nums">

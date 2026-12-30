@@ -90,9 +90,10 @@ class AuthProvider extends ChangeNotifier {
         final portalName = expectedRole == AppRole.resident
             ? 'Resident Login'
             : 'Service Provider Login';
-        if (profile.role == AppRole.admin) {
+        if (profile.role == AppRole.apartmentManager ||
+            profile.role == AppRole.superAdmin) {
           throw Exception(
-            'Admin accounts must use the CivicSolu Web Dashboard.',
+            'Apartment Manager and Super Admin accounts must use the CivicSolu Web Console.',
           );
         }
         throw Exception(

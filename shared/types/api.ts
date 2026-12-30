@@ -1,6 +1,7 @@
-export type AppRole = 'resident' | 'service_provider' | 'admin';
+export type AppRole = 'resident' | 'service_provider' | 'apartment_manager' | 'super_admin';
 export type VerificationStatus = 'pending' | 'verified' | 'rejected';
 export type ProviderApprovalStatus = 'pending' | 'approved' | 'suspended';
+export type ManagerApprovalStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
 export type ComplaintPriority = 'low' | 'medium' | 'high' | 'urgent';
 export type ComplaintStatus = 'pending' | 'accepted' | 'in_progress' | 'completed';
 export type AttachmentType = 'issue_photo' | 'completion_photo';
@@ -28,6 +29,7 @@ export interface ApartmentSummary {
   code: string;
   address: string;
   city: string;
+  is_active?: boolean;
 }
 
 export interface UnitSummary {
@@ -55,10 +57,11 @@ export interface MeResponse {
   phone: string;
   role: AppRole;
   is_active: boolean;
-  apartment: ApartmentSummary;
+  apartment: ApartmentSummary | null;
   unit?: UnitSummary | null;
   verification_status?: VerificationStatus | null;
   approval_status?: ProviderApprovalStatus | null;
+  manager_approval_status?: ManagerApprovalStatus | null;
   is_available?: boolean | null;
   eligible_categories: CategorySummary[];
   average_rating?: number | null;
@@ -342,4 +345,120 @@ export interface PushTokenItem {
   is_active: boolean;
   created_at: string;
   updated_at: string;
+}
+
+
+export interface ManagerSignupRequest {
+  full_name: string;
+  email: string;
+  phone: string;
+  password: string;
+  apartment_name: string;
+  apartment_code: string;
+  address: string;
+  city: string;
+}
+
+export interface ManagerSignupResponse {
+  user_id: string;
+  email: string;
+  full_name: string;
+  apartment_id: string;
+  apartment_code: string;
+  approval_status: ManagerApprovalStatus;
+  message: string;
+}
+
+export interface ApartmentMetricsRow {
+  apartment_id: string;
+  apartment_name: string;
+  apartment_code: string;
+  city: string;
+  is_active: boolean;
+  manager_user_id?: string | null;
+  manager_name?: string | null;
+  manager_email?: string | null;
+  manager_approval_status?: ManagerApprovalStatus | null;
+  total_complaints: number;
+  pending_count: number;
+  accepted_count: number;
+  in_progress_count: number;
+  completed_count: number;
+  overdue_count: number;
+  avg_resolution_hours?: number | null;
+  average_rating?: number | null;
+  residents_count: number;
+  providers_count: number;
+}
+
+export interface SuperAdminDashboardMetrics {
+  total_apartments: number;
+  active_apartments: number;
+  total_managers: number;
+  pending_managers_count: number;
+  total_residents: number;
+  total_providers: number;
+  total_complaints: number;
+  pending_complaints: number;
+  accepted_complaints: number;
+  in_progress_complaints: number;
+  completed_complaints: number;
+  overdue_complaints: number;
+  avg_resolution_hours?: number | null;
+  average_rating?: number | null;
+  apartments: ApartmentMetricsRow[];
+}
+
+export interface ManagerAdminItem {
+  user_id: string;
+  email: string;
+  full_name: string;
+  phone: string;
+  apartment_id: string;
+  apartment_name: string;
+  apartment_code: string;
+  apartment_city: string;
+  apartment_is_active: boolean;
+  approval_status: ManagerApprovalStatus;
+  is_active: boolean;
+  approved_at?: string | null;
+  created_at: string;
+}
+
+export interface ManagerPreviewResponse {
+  manager: ManagerAdminItem;
+  total_complaints: number;
+  residents_count: number;
+  providers_count: number;
+  timeline: ActivityTimelineEntry[];
+}
+
+export interface SuperAdminApartmentItem {
+  id: string;
+  name: string;
+  code: string;
+  address: string;
+  city: string;
+  is_active: boolean;
+  manager_user_id?: string | null;
+  manager_name?: string | null;
+  manager_email?: string | null;
+  manager_approval_status?: ManagerApprovalStatus | null;
+  residents_count: number;
+  providers_count: number;
+  complaints_count: number;
+  created_at: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actor_id?: string | null;
+  actor_email: string;
+  actor_role: string;
+  apartment_id?: string | null;
+  action: string;
+  target_type: string;
+  target_id: string;
+  details: Record<string, unknown>;
+  created_at: string;
 }
